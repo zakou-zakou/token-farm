@@ -35,6 +35,11 @@ export function uiIcon(name, size = 15, cls = '') {
     check: '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
     alert: '<circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.75"/><path d="M12 8v5M12 16.2h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     land: '<path d="M3 16.5l9 4 9-4-9-4-9 4Z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M3 12l9 4 9-4M3 7.5l9 4 9-4-9-4-9 4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+    shield: '<path d="M12 3L4.5 6.2v5.4c0 4.6 3.2 8.2 7.5 9.6 4.3-1.4 7.5-5 7.5-9.6V6.2L12 3Z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/><path d="M12 8v7M8.5 11.5h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+    play: '<path d="M7.5 5.5L18.5 12L7.5 18.5V5.5Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>',
+    pause: '<rect x="6.5" y="5.5" width="3.8" height="13" rx="1" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.7"/><rect x="13.7" y="5.5" width="3.8" height="13" rx="1" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.7"/>',
+    fast: '<path d="M4.5 6.5L11.5 12L4.5 17.5V6.5ZM12.5 6.5L19.5 12L12.5 17.5V6.5Z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/>',
+    target: '<circle cx="12" cy="12" r="8" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>',
   };
   const body = paths[name] || paths.leaf;
   return `<svg class="ui-ico ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">${body}</svg>`;
@@ -247,4 +252,104 @@ export function decorSvg(decorId, size = 20) {
     pavilion: '<path d="M4 10l8-5 8 5H4Z" fill="#5e876c"/><path d="M7 10v9M17 10v9M5 19h14" stroke="#8c633c" stroke-width="1.8" stroke-linecap="round"/>',
   };
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">${map[decorId] || map.pavilion}</svg>`;
+}
+
+// Bespoke vector icons for Lawn Defense (PvZ) plant cards & zombie codex (ZERO emojis)
+export function defensePlantSvg(plantId, size = 34) {
+  const map = {
+    peashooter: `
+      <ellipse cx="20" cy="33" rx="11" ry="3.2" fill="rgba(26,56,28,0.22)"/>
+      <path d="M14 32 Q19 25 25 32" fill="#469e54"/>
+      <path d="M20 32 Q19 24 19 18" stroke="#3c8d4a" stroke-width="3.2" stroke-linecap="round"/>
+      <circle cx="18" cy="15.5" r="7.5" fill="#5cc46a" stroke="#2d7239" stroke-width="1.4"/>
+      <rect x="23" y="12.2" width="8.5" height="6.6" rx="3" fill="#4ab359" stroke="#2d7239" stroke-width="1.3"/>
+      <ellipse cx="30.5" cy="15.5" rx="1.8" ry="2.6" fill="#1e4b26"/>
+      <circle cx="16.5" cy="13.5" r="1.5" fill="#182b1c"/>
+      <circle cx="16.1" cy="13" r="0.5" fill="#fff"/>
+      <path d="M12 10 Q15 6 19 9" fill="#7ce084"/>
+    `,
+    sunbloom: `
+      <ellipse cx="20" cy="33" rx="11" ry="3.2" fill="rgba(54,40,12,0.2)"/>
+      <path d="M20 32 V22" stroke="#47964d" stroke-width="3" stroke-linecap="round"/>
+      <path d="M20 29 C14 28 12 24 16 23 C18 23 20 26 20 29Z" fill="#5cb860"/>
+      <path d="M20 29 C26 28 28 24 24 23 C22 23 20 26 20 29Z" fill="#4ca651"/>
+      <g fill="#f5c43d" stroke="#c98d12" stroke-width="0.9">
+        <ellipse cx="20" cy="7.5" rx="3" ry="4.5"/>
+        <ellipse cx="20" cy="22.5" rx="3" ry="4.5"/>
+        <ellipse cx="12.5" cy="15" rx="4.5" ry="3"/>
+        <ellipse cx="27.5" cy="15" rx="4.5" ry="3"/>
+        <ellipse cx="14.7" cy="9.7" rx="3" ry="4" transform="rotate(-45 14.7 9.7)"/>
+        <ellipse cx="25.3" cy="20.3" rx="3" ry="4" transform="rotate(-45 25.3 20.3)"/>
+        <ellipse cx="25.3" cy="9.7" rx="3" ry="4" transform="rotate(45 25.3 9.7)"/>
+        <ellipse cx="14.7" cy="20.3" rx="3" ry="4" transform="rotate(45 14.7 20.3)"/>
+      </g>
+      <circle cx="20" cy="15" r="5.5" fill="#9c6224" stroke="#6e4114" stroke-width="1.2"/>
+      <circle cx="18.2" cy="14" r="1" fill="#fff3c4"/>
+      <circle cx="21.8" cy="14" r="1" fill="#fff3c4"/>
+      <path d="M18 17 Q20 18.8 22 17" stroke="#fff3c4" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+    `,
+    wallnut: `
+      <ellipse cx="20" cy="33" rx="12" ry="3.4" fill="rgba(48,30,14,0.25)"/>
+      <path d="M10.5 22 C10.5 11.5 14.5 7 20 7 C25.5 7 29.5 11.5 29.5 22 C29.5 29.5 25.5 32.5 20 32.5 C14.5 32.5 10.5 29.5 10.5 22Z" fill="#c98e50" stroke="#7d5024" stroke-width="1.5"/>
+      <path d="M14 12 Q20 9.5 25 13" stroke="#e8b87d" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+      <circle cx="16.5" cy="18.5" r="1.6" fill="#2b1b0e"/>
+      <circle cx="23.5" cy="18.5" r="1.6" fill="#2b1b0e"/>
+      <path d="M17.5 24 Q20 25.5 22.5 24" stroke="#5e3a18" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+    `,
+    snowpea: `
+      <ellipse cx="20" cy="33" rx="11" ry="3.2" fill="rgba(22,68,92,0.22)"/>
+      <path d="M14 32 Q19 25 25 32" fill="#3a96b8"/>
+      <path d="M20 32 Q19 24 19 18" stroke="#2d7f9e" stroke-width="3.2" stroke-linecap="round"/>
+      <polygon points="10,12 14,7 17,11" fill="#a8ebff"/>
+      <polygon points="14,9 18,5 21,10" fill="#d9f7ff"/>
+      <circle cx="18" cy="15.5" r="7.5" fill="#52bce0" stroke="#256f8c" stroke-width="1.4"/>
+      <rect x="23" y="12.2" width="8.5" height="6.6" rx="3" fill="#46add1" stroke="#256f8c" stroke-width="1.3"/>
+      <ellipse cx="30.5" cy="15.5" rx="1.8" ry="2.6" fill="#16465c"/>
+      <circle cx="16.5" cy="13.5" r="1.5" fill="#102936"/>
+      <circle cx="16.1" cy="13" r="0.5" fill="#fff"/>
+    `,
+    repeater: `
+      <ellipse cx="20" cy="33" rx="11" ry="3.2" fill="rgba(20,50,24,0.25)"/>
+      <path d="M13 32 Q19 24 26 32" fill="#2f8242"/>
+      <path d="M20 32 Q19 24 19 18" stroke="#266e37" stroke-width="3.4" stroke-linecap="round"/>
+      <path d="M9 12 L15 9 L13 15 Z" fill="#3fa355"/>
+      <path d="M11 8 L18 7 L15 12 Z" fill="#5ec470"/>
+      <circle cx="18" cy="15.5" r="7.8" fill="#3c9e52" stroke="#1e572b" stroke-width="1.4"/>
+      <rect x="23.5" y="11.6" width="9" height="7.8" rx="3.2" fill="#328a46" stroke="#1e572b" stroke-width="1.3"/>
+      <ellipse cx="31.5" cy="15.5" rx="2" ry="3" fill="#12381b"/>
+      <path d="M14 11.8 L19.5 13.3" stroke="#142b18" stroke-width="1.6" stroke-linecap="round"/>
+      <circle cx="16.8" cy="14.2" r="1.4" fill="#142b18"/>
+    `,
+    cherrybomb: `
+      <ellipse cx="20" cy="33" rx="12" ry="3.2" fill="rgba(80,18,18,0.24)"/>
+      <path d="M14 20 Q18 9 22 9 Q24 13 26 21" stroke="#47964d" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+      <path d="M20 9 C24 6 28 7 27 11 C24 12 21 11 20 9Z" fill="#63bd67"/>
+      <circle cx="14" cy="24" r="7.2" fill="#d93b3b" stroke="#851c1c" stroke-width="1.4"/>
+      <circle cx="25.5" cy="25" r="6.8" fill="#c73232" stroke="#851c1c" stroke-width="1.4"/>
+      <path d="M11.5 22 L15.5 23.5 M23 23.5 L27 22" stroke="#360b0b" stroke-width="1.5" stroke-linecap="round"/>
+      <circle cx="12.5" cy="20.5" r="1.3" fill="#ff9e9e" opacity="0.7"/>
+      <circle cx="24" cy="21.5" r="1.2" fill="#ff9e9e" opacity="0.7"/>
+    `,
+  };
+  return `<svg class="def-art" width="${size}" height="${size}" viewBox="0 0 40 38" fill="none" aria-hidden="true">${map[plantId] || map.peashooter}</svg>`;
+}
+
+export function defenseZombieSvg(zombieId, size = 28) {
+  const headgear = {
+    walker: '',
+    conehead: '<polygon points="11,11 18,1 25,11" fill="#eb7c28" stroke="#994810" stroke-width="1.2"/><path d="M13 8.5h10" stroke="#fff2e6" stroke-width="1.8"/>',
+    runner: '<rect x="11" y="9" width="14" height="3.2" rx="1" fill="#d63e3e"/><path d="M25 10.5 L31 8.5 L29 12.5 Z" fill="#d63e3e"/>',
+    buckethead: '<path d="M11 12 L12.5 3 L23.5 3 L25 12 Z" fill="#7c96ad" stroke="#3f5569" stroke-width="1.3"/><path d="M13 6.5h10" stroke="#c8dce8" stroke-width="1.4"/>',
+    juggernaut: '<path d="M10 13 C10 5 26 5 26 13 Z" fill="#a82c38" stroke="#5e141c" stroke-width="1.4"/><path d="M11 12h14" stroke="#f0d978" stroke-width="1.8"/>',
+  };
+  return `<svg class="def-art" width="${size}" height="${size}" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+    <ellipse cx="18" cy="33" rx="9" ry="2.6" fill="rgba(24,32,24,0.22)"/>
+    <rect x="12.5" y="19" width="11" height="11" rx="2.5" fill="#5e6d78" stroke="#354047" stroke-width="1.2"/>
+    <path d="M18 20v6" stroke="#c94c40" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="18" cy="14" r="6.2" fill="#9db394" stroke="#56694f" stroke-width="1.3"/>
+    <circle cx="15.5" cy="13.5" r="1.4" fill="#232924"/>
+    <circle cx="20.5" cy="13.5" r="1.4" fill="#232924"/>
+    <path d="M15.5 17h5" stroke="#455440" stroke-width="1.3" stroke-linecap="round"/>
+    ${headgear[zombieId] || ''}
+  </svg>`;
 }

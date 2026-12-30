@@ -248,6 +248,11 @@ function summarize(snap, url = null) {
     `- 农田与鱼塘：已开垦 ${unlockedPlots}/12 块（可收 ${readyPlots} 块），鱼塘含氧 ${snap.pond.oxygen}%（可捞 ${readyFish} 条）`,
     `- 均衡状态：田地均衡 ${snap.harmony.plotBalancePct}% / 百草渔均衡 ${snap.harmony.speciesBalancePct}%（${laggingPlots}；${laggingCrops}）`,
   ];
+  if (snap.defense && snap.defense.totalKills > 0) {
+    lines.push(
+      `- 守卫草坪：累计击退 ${snap.defense.totalKills} 只僵尸 · 掉落 ${snap.defense.totalCoinsEarned} 农庄币（当前第 ${snap.defense.wave} 波）`
+    );
+  }
   if (url) lines.push(`- 本地互动界面地址：${url}`);
   return lines.join('\n');
 }
@@ -302,7 +307,7 @@ async function runUnifiedMcpMode(store, opts) {
       description:
         '打开「摸鱼田园 · Token Farm」互动界面：支持 MCP Apps 的宿主（如 Antigravity）直接内嵌侧边栏，其他标准 MCP 客户端（如 dsh、Claude Code、Cursor、Codex、Cline 等）自动拉起本地网页界面。',
       inputSchema: {
-        tab: z.enum(['farm', 'pond', 'market', 'mastery']).optional().describe('可选初始标签页'),
+        tab: z.enum(['farm', 'pond', 'defense', 'market', 'mastery']).optional().describe('可选初始标签页'),
       },
       _meta: {
         ui: { resourceUri: APP_URI },
