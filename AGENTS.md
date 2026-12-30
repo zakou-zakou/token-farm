@@ -43,12 +43,14 @@ npm run ci:local                 # 每次提交前必须全绿（已装钩子时
 git add <改动文件>
 git commit -m "feat: <摘要>"
 
-# 4. 推送功能分支，向 dev 开 PR；等待四项 CI 检查全部通过后合并
+# 4. 推送功能分支，向 dev 开 PR；等待四项 CI 检查全部通过后合并（推荐 Squash merge）
 git push -u origin feat/<主题>
 gh pr create --base dev --head feat/<主题> --fill
+gh pr merge <PR编号> --squash
 
-# 5. dev 集成验证通过后，再从 dev 向 main 开 PR；检查全绿后合并
+# 5. dev 集成验证通过后，再从 dev 向 main 开 PR；检查全绿后必须用 Merge commit 合并
 gh pr create --base main --head dev --fill --title "<发布或集成摘要>"
+gh pr merge <PR编号> --merge
 ```
 
 合并到 `dev` 后，先确认 `dev` 分支上的 CI 全绿，并在本地或预发环境做必要的冒烟验证。`dev` 验证没问题后，才允许通过 PR 合并到 `main`。
@@ -68,7 +70,7 @@ git switch main && git pull --ff-only
 - 禁止非快进推送（force push）；
 - 合并前必须有 Pull Request；
 - 必须解决所有 review conversation；
-- 合并前必须通过以下四项状态检查，且要求分支与目标分支保持最新：
+- 合并前必须通过以下四项状态检查（GitHub 会在 PR 的合并结果上运行 CI）：
   - `branch-policy`
   - `privacy-scan`
   - `verify`
@@ -76,7 +78,15 @@ git switch main && git pull --ff-only
 
 分支保护对仓库管理员同样生效。`branch-policy` 负责校验 PR 的合并方向；规则集负责在服务端阻止直推。
 
-不接入 Copilot 自动代码评审。CI 中的四项检查都是确定性的工程门禁，不依赖 Copilot review；人工评审可按需要自行添加。
+合并方式有硬性区别：
+
+- `功能分支 -> dev`：推荐 Squash merge，保持 `dev` 历史整洁；也允许普通 Merge commit。
+- `dev -> main`：**必须使用 Merge commit（Create a merge commit）**，禁止 Squash merge 与 Rebase merge。`main` 的规则集只允许 `merge`。这样 `dev` 的提交历史会真实进入 `main`，下一轮开发不会因为两边各自产生独立提交而出现 add/add 冲突。
+- 若误操作导致历史分叉：从 `dev` 切出非受保护分支，合并 `main` 解决冲突后，用 Merge commit 合回 `dev`，再继续 `dev -> main`；不得强推改写历史。
+
+规则集不启用“要求分支与目标分支保持最新”的严格模式：若有冲突，开发者在自己分支或同步分支解决即可；四项必需检查仍然必须在 PR 合并结果上通过。
+
+仓库不配置 Copilot 评审规则，也不把 Copilot 设为必需检查。CI 中的四项检查都是确定性的工程门禁；人工评审可按需要自行添加。若 GitHub 账号级别开启了“自动评审本人创建的 PR”，该行为属于个人 Copilot 设置，不是本仓库 CI 或分支保护的一部分。
 
 ## 3. 本地 CI：提交前必须通过
 
@@ -169,7 +179,7 @@ git switch main && git pull --ff-only
 | `privacy-scan` 失败 | 按报告位置移除或脱敏；不要加入“永久忽略真实密钥”的后门 |
 | `构建产物不一致` | 运行 `npm run build`，把 `dist/` 的变化与源码一起提交 |
 | `dependency-audit` 失败 | 升级有漏洞的依赖并更新锁文件；不要用降低审计阈值来绕过 |
-| 合并按钮被规则集阻止 | 确认 PR 目标正确、检查全绿、分支已更新、对话已解决；不要请求管理员绕过 |
+| 合并按钮被规则集阻止 | 确认 PR 目标正确、检查全绿、无合并冲突、对话已解决；不要请求管理员绕过 |
 
 ## 7. 给自动化编码代理的补充要求
 
