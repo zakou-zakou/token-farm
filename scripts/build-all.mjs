@@ -7,52 +7,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import esbuild from 'esbuild';
+import { buildDist } from './lib/build-dist.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
-const distDir = path.join(rootDir, 'dist');
-fs.mkdirSync(distDir, { recursive: true });
-
-// 1. Build single-file zero-emoji UI -> dist/app.html
-const uiRes = await esbuild.build({
-  entryPoints: [path.join(rootDir, 'src', 'ui', 'app.mjs')],
-  bundle: true,
-  format: 'iife',
-  target: ['es2022'],
-  minify: true,
-  write: false,
-});
-const cssCode = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'styles.css'), 'utf8');
-const tpl = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'template.html'), 'utf8');
-const html = tpl
-  .replace('/*__INLINE_CSS__*/', () => cssCode)
-  .replace('/*__INLINE_JS__*/', () => uiRes.outputFiles[0].text);
-
-// Build-time zero-emoji enforcement!
-const emojiMatch = html.match(/\p{Extended_Pictographic}/gu);
-if (emojiMatch) {
-  throw new Error(`Zero-emoji build check failed! Found: ${emojiMatch.slice(0, 5).join(', ')}`);
-}
-const htmlOut = path.join(distDir, 'app.html');
-fs.writeFileSync(htmlOut, html, 'utf8');
-console.log(`[1/4] Built ${htmlOut} (${(Buffer.byteLength(html) / 1024).toFixed(1)} KB, 0 emojis)`);
-
-// 2. Build SINGLE unified zero-dependency runtime -> dist/token-farm.mjs
-const runtimeOut = path.join(distDir, 'token-farm.mjs');
-await esbuild.build({
-  entryPoints: [path.join(rootDir, 'src', 'core', 'runtime.mjs')],
-  bundle: true,
-  platform: 'node',
-  target: 'node18',
-  format: 'esm',
-  minify: true,
-  banner: {
-    js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);",
-  },
-  outfile: runtimeOut,
-});
-console.log(`[2/4] Built ${runtimeOut} (${(fs.statSync(runtimeOut).size / 1024).toFixed(1)} KB, 0 runtime deps)`);
+const { htmlOut, runtimeOut } = await buildDist({ rootDir });
 
 // 3. Stage ONE single universal shareable package (works on Antigravity, dsh, Claude Code, Cursor, Codex, Web AI, ANY OS!)
 const stageBase = path.join(rootDir, '.release-stage');
