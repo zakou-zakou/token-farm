@@ -79,7 +79,7 @@ fs.writeFileSync(path.join(stagePkg, 'README.md'), readme, 'utf8');
 fs.writeFileSync(path.join(stageBase, '点我查看使用与安装说明.txt'), readme, 'utf8');
 
 // 4. Zip into ONE universal archive at scratch root
-const zipOut = path.resolve(rootDir, '..', 'token-farm-universal-v3.2.zip');
+const zipOut = path.resolve(rootDir, '..', 'token-farm-universal-v3.3.zip');
 if (process.platform === 'win32') {
   const psCmd = `Add-Type -AssemblyName System.IO.Compression.FileSystem; if (Test-Path '${zipOut}') { Remove-Item '${zipOut}' -Force }; [System.IO.Compression.ZipFile]::CreateFromDirectory('${stageBase}', '${zipOut}', [System.IO.Compression.CompressionLevel]::Optimal, $false)`;
   execFileSync('powershell.exe', ['-NoProfile', '-Command', psCmd], { stdio: 'inherit' });
