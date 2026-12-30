@@ -19,6 +19,9 @@ import {
 } from '../src/core/pricing.mjs';
 import { computeTurnEffectiveTokens } from '../src/core/telemetry.mjs';
 
+// Keep unit tests deterministic even while DSH/Codex/Claude are actively writing local logs.
+process.env.TOKEN_FARM_DISABLE_HOST_LOGS = '1';
+
 test('初始存档包含正确的农田、鱼塘与资源结构', () => {
   const now = 1_700_000_000_000;
   const state = createInitialState(now);
