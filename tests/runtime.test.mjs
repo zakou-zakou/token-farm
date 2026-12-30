@@ -219,3 +219,170 @@ test('DSH 插件包声明完整且客户端不写死端口', () => {
   assert.equal(client.includes('127.0.0.1:3846'), false, 'client must not hard-code the UI port');
   assert.equal(client.includes('http://127.0.0.1'), false, 'client must derive the UI URL from the host route');
 });
+
+test('H2: 多进程并发访问同一存档目录不会重复计数 inbox 用量', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-lock-race-'));
+  const dataDir = path.join(tmp, 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
+  const inboxPath = path.join(dataDir, 'inbox.jsonl');
+  const lines = [
+    JSON.stringify({ platform: 'codex', model: 'deepseek-v4-flash', input_tokens: 1500, cached_input_tokens: 500, output_tokens: 300, at: '2026-12-30T10:00:00Z' }),
+    JSON.stringify({ platform: 'codex', model: 'deepseek-v4-flash', input_tokens: 2000, cached_input_tokens: 800, output_tokens: 400, at: '2026-12-30T10:01:00Z' }),
+    JSON.stringify({ platform: 'codex', model: 'deepseek-v4-flash', input_tokens: 1000, cached_input_tokens: 200, output_tokens: 250, at: '2026-12-30T10:02:00Z' }),
+  ];
+  fs.writeFileSync(inboxPath, `${lines.join('\n')}\n`, 'utf8');
+
+  const engineUrl = new URL('../src/core/engine.mjs', import.meta.url).href;
+  const workerScript = `
+    import { FarmStore } from ${JSON.stringify(engineUrl)};
+    const store = new FarmStore(${JSON.stringify(dataDir)});
+    store.syncSnapshot();
+    store.syncSnapshot();
+  `;
+
+  const runWorker = () =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['--input-type=module', '-e', workerScript], {
+        cwd: ROOT,
+        env: { ...process.env, TOKEN_FARM_DISABLE_HOST_LOGS: '1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stderr = '';
+      child.stderr.on('data', (c) => { stderr += c.toString(); });
+      child.once('exit', (code) => {
+        if (code === 0) resolve();
+        else reject(new Error(`worker exit ${code}: ${stderr}`));
+      });
+    });
+
+  try {
+    await Promise.all([runWorker(), runWorker(), runWorker()]);
+    const saved = JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8'));
+    // Expected exact 1x totals:
+    // uncached input = (1500-500)+(2000-800)+(1000-200) = 1000+1200+800 = 3000
+    // cache = 500+800+200 = 1500
+    // output = 300+400+250 = 950
+    assert.equal(saved.tokens.totalInput, 3000);
+    assert.equal(saved.tokens.totalCache, 1500);
+    assert.equal(saved.tokens.totalOutput, 950);
+    assert.equal(saved.tokens.platformBreakdown.codex.turns, 3);
+    assert.equal(fs.existsSync(path.join(dataDir, 'state.lock')), false, 'state.lock must be cleaned up');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('M1/L1/L2: 标准 MCP 宿主返回统一版本、?tab= 回退地址，且强拒绝直接调用内部 UI 工具', async () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-mcp-guard-'));
+  const runtimeFile = path.join(tmp, 'runtime.json');
+  const dataDir = path.join(tmp, 'data');
+  let child;
+
+  try {
+    child = spawn(
+      process.execPath,
+      [
+        path.join(ROOT, 'dist', 'token-farm.mjs'),
+        '--mcp',
+        '--serve-ui',
+        '--no-open',
+        '--port=0',
+        `--data_dir=${dataDir}`,
+      ],
+      {
+        cwd: ROOT,
+        env: {
+          ...process.env,
+          TOKEN_FARM_RUNTIME_FILE: runtimeFile,
+          TOKEN_FARM_DISABLE_HOST_LOGS: '1',
+        },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      }
+    );
+
+    let buf = '';
+    const waiters = new Map();
+    child.stdout.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      let nl;
+      while ((nl = buf.indexOf('\n')) !== -1) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        try {
+          const msg = JSON.parse(line);
+          if (msg.id !== undefined && waiters.has(msg.id)) {
+            const resolve = waiters.get(msg.id);
+            waiters.delete(msg.id);
+            resolve(msg);
+          }
+        } catch {}
+      }
+    });
+
+    const rpc = (id, method, params = {}) =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`RPC timeout: ${method}`)), 8000);
+        waiters.set(id, (msg) => {
+          clearTimeout(timer);
+          resolve(msg);
+        });
+        child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+      });
+
+    // 1. Standard MCP client (NO MCP Apps UI capability)
+    const initRes = await rpc(1, 'initialize', {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'std-test-host', version: '1.0.0' },
+    });
+    assert.equal(initRes.result.serverInfo.version, pkg.version);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
+    await sleep(80);
+
+    // 2. L1: tools/list must NOT expose app_action / app_sync_state
+    const listRes = await rpc(2, 'tools/list', {});
+    const toolNames = (listRes.result.tools || []).map((t) => t.name);
+    assert.equal(toolNames.includes('open_farm'), true);
+    assert.equal(toolNames.includes('app_action'), false);
+    assert.equal(toolNames.includes('app_sync_state'), false);
+
+    // 3. M1: open_farm(tab="defense") fallback URL includes ?tab=defense
+    const openRes = await rpc(3, 'tools/call', { name: 'open_farm', arguments: { tab: 'defense' } });
+    const text = openRes.result?.content?.[0]?.text || '';
+    assert.match(text, /http:\/\/127\.0\.0\.1:\d+\/\?tab=defense/);
+
+    // 4. L2: /healthz reports unified package.json version
+    const rt = JSON.parse(fs.readFileSync(runtimeFile, 'utf8'));
+    const health = await fetch(`${rt.url}/healthz`).then((r) => r.json());
+    assert.equal(health.ok, true);
+    assert.equal(health.version, pkg.version);
+
+    // 5. L1: direct call to hidden internal tools must fail and NOT mutate state
+    const beforeCoins = JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')).resources.coins;
+    const actRes = await rpc(4, 'tools/call', {
+      name: 'app_action',
+      arguments: { action: 'buy_decor', payload: { decorId: 'scarecrow' } },
+    });
+    const rejected = Boolean(actRes.error) || Boolean(actRes.result?.isError);
+    assert.equal(rejected, true, 'Direct call to app_action from standard MCP host must be rejected');
+
+    const syncRes = await rpc(5, 'tools/call', { name: 'app_sync_state', arguments: {} });
+    const syncRejected = Boolean(syncRes.error) || Boolean(syncRes.result?.isError);
+    assert.equal(syncRejected, true, 'Direct call to app_sync_state from standard MCP host must be rejected');
+
+    const afterCoins = JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')).resources.coins;
+    assert.equal(afterCoins, beforeCoins);
+  } finally {
+    if (child && child.exitCode === null) {
+      child.kill('SIGTERM');
+      await Promise.race([
+        new Promise((resolve) => child.once('exit', resolve)),
+        sleep(2000),
+      ]);
+      if (child.exitCode === null) child.kill();
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -11,6 +11,13 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const home = os.homedir();
+const pkgVersion = (() => {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
+    if (pkg?.version) return String(pkg.version);
+  } catch {}
+  return '3.3.0';
+})();
 const installRoot = path.join(home, '.token-farm');
 const appDir = path.join(installRoot, 'app');
 const dataDir = path.join(installRoot, 'data');
@@ -31,7 +38,7 @@ function copyRecursive(src, dst) {
 }
 
 console.log('================================================================');
-console.log('  摸鱼田园 · Token Farm v3.0 — 通用安装 / 原地更新程序');
+console.log(`  摸鱼田园 · Token Farm v${pkgVersion} — 通用安装 / 原地更新程序`);
 console.log('================================================================');
 
 fs.mkdirSync(appDir, { recursive: true });
@@ -43,6 +50,7 @@ for (const rel of [
   'dist',
   'assets',
   'skills',
+  'package.json',
   'README.md',
   '启动摸鱼田园_Windows.bat',
   '启动摸鱼田园_macOS.command',
@@ -105,7 +113,7 @@ if (fs.existsSync(agyPluginsDir)) {
       {
         name: 'token-farm',
         displayName: '摸鱼田园 · Token Farm',
-        version: '3.0.0',
+        version: pkgVersion,
         description:
           '全平台统一内核的零表情包矢量种田养鱼插件：兼容任意工作 AI，实时显示总 Token 与每 1M 美元花费，AI 思考时 1.50x 加速植物生长。',
         logo: 'assets/logo.svg',

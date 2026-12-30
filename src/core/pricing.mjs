@@ -95,13 +95,16 @@ export const AIGC_PLATFORMS = [
 ];
 
 // Price per 1,000,000 tokens in USD
+// `patterns`: vendor-qualified or specific identifiers (matched first, longest pattern wins)
+// `aliases`: short generic fallback tokens (matched only when no vendor-specific pattern hits)
 export const MODEL_PRICING_CATALOG = [
   // Google Gemini & Antigravity
   {
     id: 'gemini-4-neon',
     label: 'Gemini 4 Neon (AGY)',
     vendor: 'Google',
-    patterns: ['gemini-4-neon', 'neon'],
+    patterns: ['gemini-4-neon', 'gemini-neon'],
+    aliases: ['neon'],
     inputPer1M: 2.00,
     cachePer1M: 0.20,
     outputPer1M: 12.00,
@@ -110,7 +113,8 @@ export const MODEL_PRICING_CATALOG = [
     id: 'gemini-4-hydrogen',
     label: 'Gemini 4 Hydrogen / Helium',
     vendor: 'Google',
-    patterns: ['hydrogen', 'helium'],
+    patterns: ['gemini-4-hydrogen', 'gemini-4-helium', 'gemini-hydrogen', 'gemini-helium'],
+    aliases: ['hydrogen', 'helium'],
     inputPer1M: 2.50,
     cachePer1M: 0.25,
     outputPer1M: 15.00,
@@ -120,6 +124,7 @@ export const MODEL_PRICING_CATALOG = [
     label: 'Gemini 2.5 / 3.1 Pro',
     vendor: 'Google',
     patterns: ['gemini-3.1-pro', 'gemini-3-pro', 'gemini-2.5-pro', 'gemini-pro'],
+    aliases: [],
     inputPer1M: 1.25,
     cachePer1M: 0.20,
     outputPer1M: 10.00,
@@ -128,7 +133,15 @@ export const MODEL_PRICING_CATALOG = [
     id: 'gemini-flash',
     label: 'Gemini Flash / Carbon',
     vendor: 'Google',
-    patterns: ['flash', 'carbon'],
+    patterns: [
+      'gemini-3.5-flash',
+      'gemini-3-flash',
+      'gemini-2.5-flash',
+      'gemini-2.0-flash',
+      'gemini-flash',
+      'gemini-carbon',
+    ],
+    aliases: ['flash', 'carbon'],
     inputPer1M: 0.75,
     cachePer1M: 0.075,
     outputPer1M: 3.75,
@@ -139,7 +152,8 @@ export const MODEL_PRICING_CATALOG = [
     id: 'claude-opus-5',
     label: 'Claude Opus 4 / 5',
     vendor: 'Anthropic',
-    patterns: ['claude-opus', 'opus'],
+    patterns: ['claude-opus', 'claude-4-opus', 'claude-5-opus'],
+    aliases: ['opus'],
     inputPer1M: 5.00,
     cachePer1M: 0.20,
     outputPer1M: 25.00,
@@ -148,7 +162,8 @@ export const MODEL_PRICING_CATALOG = [
     id: 'claude-sonnet-5',
     label: 'Claude Sonnet 4 / 5',
     vendor: 'Anthropic',
-    patterns: ['claude-sonnet', 'claude-3-7', 'claude-3.5', 'sonnet'],
+    patterns: ['claude-sonnet', 'claude-4-sonnet', 'claude-5-sonnet', 'claude-3-7', 'claude-3.5'],
+    aliases: ['sonnet'],
     inputPer1M: 2.00,
     cachePer1M: 0.10,
     outputPer1M: 10.00,
@@ -157,7 +172,8 @@ export const MODEL_PRICING_CATALOG = [
     id: 'claude-haiku-5',
     label: 'Claude Haiku 4 / 5',
     vendor: 'Anthropic',
-    patterns: ['claude-haiku', 'haiku'],
+    patterns: ['claude-haiku', 'claude-4-haiku', 'claude-5-haiku'],
+    aliases: ['haiku'],
     inputPer1M: 0.10,
     cachePer1M: 0.01,
     outputPer1M: 0.50,
@@ -169,6 +185,7 @@ export const MODEL_PRICING_CATALOG = [
     label: 'GPT-6 Astra / o1-pro',
     vendor: 'OpenAI',
     patterns: ['gpt-6-astra', 'gpt-6-pro', 'o1-pro', 'o3-pro'],
+    aliases: [],
     inputPer1M: 8.00,
     cachePer1M: 0.40,
     outputPer1M: 40.00,
@@ -178,6 +195,7 @@ export const MODEL_PRICING_CATALOG = [
     label: 'GPT-5 / GPT-4o / o3',
     vendor: 'OpenAI',
     patterns: ['gpt-5', 'gpt-6', 'gpt-4o', 'gpt-4.1', 'codex', 'o3', 'o1'],
+    aliases: [],
     inputPer1M: 2.00,
     cachePer1M: 0.12,
     outputPer1M: 10.00,
@@ -186,7 +204,18 @@ export const MODEL_PRICING_CATALOG = [
     id: 'gpt-5-mini',
     label: 'GPT-5 mini / o4-mini',
     vendor: 'OpenAI',
-    patterns: ['mini', 'nano'],
+    patterns: [
+      'gpt-5-mini',
+      'gpt-5-nano',
+      'gpt-4o-mini',
+      'gpt-4.1-mini',
+      'gpt-4.1-nano',
+      'o4-mini',
+      'o3-mini',
+      'o1-mini',
+      'codex-mini',
+    ],
+    aliases: ['mini', 'nano'],
     inputPer1M: 0.25,
     cachePer1M: 0.02,
     outputPer1M: 2.00,
@@ -197,16 +226,26 @@ export const MODEL_PRICING_CATALOG = [
     id: 'deepseek-r1',
     label: 'DeepSeek-R1 (Reasoner)',
     vendor: 'DeepSeek',
-    patterns: ['deepseek-r1', 'deepseek-reasoner', 'r1'],
+    patterns: ['deepseek-r1', 'deepseek-reasoner'],
+    aliases: ['r1'],
     inputPer1M: 0.55,
     cachePer1M: 0.14,
     outputPer1M: 2.19,
   },
   {
     id: 'deepseek-v3',
-    label: 'DeepSeek-V3 / V4 Chat',
+    label: 'DeepSeek-V3 / V4 / Flash',
     vendor: 'DeepSeek',
-    patterns: ['deepseek-v3', 'deepseek-v4', 'deepseek-chat', 'deepseek'],
+    patterns: [
+      'deepseek-v4-flash',
+      'deepseek-flash',
+      'deepseek-v4',
+      'deepseek-v3',
+      'deepseek-chat',
+      'deepseek',
+      'dsh-model',
+    ],
+    aliases: [],
     inputPer1M: 0.27,
     cachePer1M: 0.014,
     outputPer1M: 1.10,
@@ -218,6 +257,7 @@ export const MODEL_PRICING_CATALOG = [
     label: 'Qwen Max / Qwen3-Coder',
     vendor: 'Alibaba',
     patterns: ['qwen'],
+    aliases: [],
     inputPer1M: 0.78,
     cachePer1M: 0.12,
     outputPer1M: 3.90,
@@ -227,6 +267,7 @@ export const MODEL_PRICING_CATALOG = [
     label: 'Kimi K2 / Moonshot',
     vendor: 'Moonshot',
     patterns: ['kimi', 'moonshot'],
+    aliases: [],
     inputPer1M: 0.60,
     cachePer1M: 0.15,
     outputPer1M: 2.50,
@@ -235,7 +276,8 @@ export const MODEL_PRICING_CATALOG = [
     id: 'doubao-pro',
     label: 'Doubao Pro / Seed',
     vendor: 'ByteDance',
-    patterns: ['doubao', 'seed'],
+    patterns: ['doubao'],
+    aliases: ['seed'],
     inputPer1M: 0.12,
     cachePer1M: 0.03,
     outputPer1M: 0.30,
@@ -245,6 +287,7 @@ export const MODEL_PRICING_CATALOG = [
     label: 'GLM-4 Plus / Zhipu',
     vendor: 'Zhipu',
     patterns: ['glm'],
+    aliases: [],
     inputPer1M: 0.70,
     cachePer1M: 0.14,
     outputPer1M: 0.70,
@@ -254,6 +297,7 @@ export const MODEL_PRICING_CATALOG = [
     label: 'Grok 3 / 4',
     vendor: 'xAI',
     patterns: ['grok'],
+    aliases: [],
     inputPer1M: 3.00,
     cachePer1M: 0.75,
     outputPer1M: 15.00,
@@ -269,10 +313,23 @@ export const DEFAULT_FALLBACK_PRICING = {
   outputPer1M: 6.00,
 };
 
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchPattern(clean, pat, requireBoundary = false) {
+  if (!clean || !pat) return false;
+  if (requireBoundary || pat.length <= 2) {
+    const re = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(pat)}(?:$|[^a-z0-9])`);
+    return re.test(clean);
+  }
+  return clean.includes(pat);
+}
+
 export function resolveModelPricing(rawModelName, customOverrides = {}) {
   const clean = String(rawModelName || '').trim().toLowerCase().replace(/^models\//, '');
 
-  // Check exact override on raw model name first
+  // 1. Exact custom override on raw model name
   if (clean && customOverrides[clean]) {
     return {
       id: clean,
@@ -283,16 +340,36 @@ export function resolveModelPricing(rawModelName, customOverrides = {}) {
     };
   }
 
-  // Match catalog pattern (check mini/nano before general gpt-5!)
-  let matched = null;
-  if (clean.includes('mini') || clean.includes('nano')) {
-    matched = MODEL_PRICING_CATALOG.find((m) => m.id === 'gpt-5-mini');
-  }
-  if (!matched) {
+  // 2. Exact catalog id match
+  let matched = MODEL_PRICING_CATALOG.find((entry) => entry.id === clean) || null;
+
+  // 3. Pass 1: Vendor-qualified / specific patterns — longest pattern wins!
+  if (!matched && clean) {
+    let bestScore = -1;
     for (const entry of MODEL_PRICING_CATALOG) {
-      if (entry.id === clean || entry.patterns.some((p) => clean.includes(p))) {
-        matched = entry;
-        break;
+      for (const p of entry.patterns || []) {
+        if (!matchPattern(clean, p, false)) continue;
+        const boundaryBonus = matchPattern(clean, p, true) ? 0.5 : 0;
+        const score = p.length + boundaryBonus;
+        if (score > bestScore) {
+          bestScore = score;
+          matched = entry;
+        }
+      }
+    }
+  }
+
+  // 4. Pass 2: Short generic aliases (e.g. bare "flash", "mini", "carbon", "r1")
+  //    ONLY evaluated when no vendor-specific pattern matched!
+  if (!matched && clean) {
+    let bestScore = -1;
+    for (const entry of MODEL_PRICING_CATALOG) {
+      for (const a of entry.aliases || []) {
+        if (!matchPattern(clean, a, true)) continue;
+        if (a.length > bestScore) {
+          bestScore = a.length;
+          matched = entry;
+        }
       }
     }
   }

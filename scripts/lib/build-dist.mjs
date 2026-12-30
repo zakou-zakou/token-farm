@@ -8,12 +8,19 @@ export async function buildDist({ rootDir, outDir = path.join(rootDir, 'dist'), 
   if (!rootDir) throw new Error('buildDist requires rootDir');
   fs.mkdirSync(outDir, { recursive: true });
 
+  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+  const appVersion = String(pkg.version || '3.3.0');
+  const buildDefines = {
+    __TOKEN_FARM_VERSION__: JSON.stringify(appVersion),
+  };
+
   const uiRes = await esbuild.build({
     entryPoints: [path.join(rootDir, 'src', 'ui', 'app.mjs')],
     bundle: true,
     format: 'iife',
     target: ['es2022'],
     minify: true,
+    define: buildDefines,
     write: false,
   });
   const cssCode = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'styles.css'), 'utf8');
@@ -29,7 +36,7 @@ export async function buildDist({ rootDir, outDir = path.join(rootDir, 'dist'), 
   }
   const htmlOut = path.join(outDir, 'app.html');
   fs.writeFileSync(htmlOut, html, 'utf8');
-  logger(`[build] UI: ${htmlOut} (${(Buffer.byteLength(html) / 1024).toFixed(1)} KB, 0 emojis)`);
+  logger(`[build] UI: ${htmlOut} (${(Buffer.byteLength(html) / 1024).toFixed(1)} KB, v${appVersion}, 0 emojis)`);
 
   const runtimeOut = path.join(outDir, 'token-farm.mjs');
   await esbuild.build({
@@ -39,12 +46,13 @@ export async function buildDist({ rootDir, outDir = path.join(rootDir, 'dist'), 
     target: 'node18',
     format: 'esm',
     minify: true,
+    define: buildDefines,
     banner: {
       js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);",
     },
     outfile: runtimeOut,
   });
-  logger(`[build] runtime: ${runtimeOut} (${(fs.statSync(runtimeOut).size / 1024).toFixed(1)} KB, 0 runtime deps)`);
+  logger(`[build] runtime: ${runtimeOut} (${(fs.statSync(runtimeOut).size / 1024).toFixed(1)} KB, v${appVersion}, 0 runtime deps)`);
 
-  return { htmlOut, runtimeOut };
+  return { htmlOut, runtimeOut, appVersion };
 }

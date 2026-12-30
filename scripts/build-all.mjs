@@ -11,7 +11,7 @@ import { buildDist } from './lib/build-dist.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
-const { htmlOut, runtimeOut } = await buildDist({ rootDir });
+const { htmlOut, runtimeOut, appVersion } = await buildDist({ rootDir });
 
 // 3. Stage ONE single universal shareable package (works on Antigravity, dsh, Claude Code, Cursor, Codex, Web AI, ANY OS!)
 const stageBase = path.join(rootDir, '.release-stage');
@@ -49,7 +49,7 @@ fs.writeFileSync(path.join(stagePkg, '安装或更新_Windows.bat'), installBat,
 fs.writeFileSync(path.join(stagePkg, '启动摸鱼田园_macOS.command'), startMac, 'utf8');
 fs.writeFileSync(path.join(stagePkg, '安装或更新_macOS.command'), installMac, 'utf8');
 
-const readme = `# 摸鱼田园 · Token Farm v3.0（全平台统一通用版）
+const readme = `# 摸鱼田园 · Token Farm v${appVersion}（全平台统一通用版）
 
 一套统一内核、一个压缩包，**同时适配市面上几乎所有工作 AI 工具**，无需按平台区分版本，以后更新只需覆盖升级一次即可全部同步。
 
@@ -79,7 +79,7 @@ fs.writeFileSync(path.join(stagePkg, 'README.md'), readme, 'utf8');
 fs.writeFileSync(path.join(stageBase, '点我查看使用与安装说明.txt'), readme, 'utf8');
 
 // 4. Zip into ONE universal archive at scratch root
-const zipOut = path.resolve(rootDir, '..', 'token-farm-universal-v3.3.zip');
+const zipOut = path.resolve(rootDir, '..', `token-farm-universal-v${appVersion}.zip`);
 if (process.platform === 'win32') {
   const psCmd = `Add-Type -AssemblyName System.IO.Compression.FileSystem; if (Test-Path '${zipOut}') { Remove-Item '${zipOut}' -Force }; [System.IO.Compression.ZipFile]::CreateFromDirectory('${stageBase}', '${zipOut}', [System.IO.Compression.CompressionLevel]::Optimal, $false)`;
   execFileSync('powershell.exe', ['-NoProfile', '-Command', psCmd], { stdio: 'inherit' });
@@ -108,7 +108,7 @@ if (fs.existsSync(agyPlugins)) {
       {
         name: 'token-farm',
         displayName: '摸鱼田园 · Token Farm',
-        version: '3.0.0',
+        version: appVersion,
         description:
           '全平台统一内核的零表情包矢量种田养鱼插件：兼容任意工作 AI（内置主流解析 + 自定义目录挂载），实时显示总 Token 与每 1M 美元花费，AI 思考时 1.50x 加速。',
         logo: 'assets/logo.svg',

@@ -341,13 +341,12 @@ function discoverAllSources(dataDir, customWatchers = []) {
   const home = os.homedir();
   const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
   const sources = [];
+  const disableHostLogs = process.env.TOKEN_FARM_DISABLE_HOST_LOGS === '1';
 
-  // Tests and fixture runners can isolate themselves from live host logs.
-  if (process.env.TOKEN_FARM_DISABLE_HOST_LOGS === '1') {
-    return { sources: [], inboxFile: path.join(dataDir, 'inbox.jsonl') };
-  }
-
-  // 1. DeepSeek Harness (dsh)
+  // Tests and fixture runners can isolate themselves from live host logs while still allowing
+  // isolated dataDir inbox.jsonl & explicit customWatchers inside their temporary directory.
+  if (!disableHostLogs) {
+    // 1. DeepSeek Harness (dsh)
   const dshRoots = discoverDshRoots();
   const dshProjFiles = [];
   const dshSessionFiles = [];
@@ -401,14 +400,14 @@ function discoverAllSources(dataDir, customWatchers = []) {
     defaultModel: 'claude-sonnet-5',
   });
 
-  // 4. OpenAI Codex CLI
+  // 4. OpenAI Codex CLI (dedicated parser tracks turn_context.model & deduplicates dual usage events)
   const codexRoot = path.join(home, '.codex', 'sessions');
   const codexOk = fs.existsSync(codexRoot);
   sources.push({
     platformId: 'codex',
     detected: codexOk,
     files: codexOk ? walkFiles(codexRoot, 4, (n) => n.endsWith('.jsonl')) : [],
-    parser: 'generic-jsonl',
+    parser: 'codex-jsonl',
     defaultModel: 'gpt-5',
   });
 
@@ -448,6 +447,7 @@ function discoverAllSources(dataDir, customWatchers = []) {
     parser: 'cline',
     defaultModel: 'claude-sonnet-5',
   });
+  }
 
   // 8. Universal Inbox Drop File (<dataDir>/inbox.jsonl + legacy external-usage.jsonl)
   const inboxFile = path.join(dataDir, 'inbox.jsonl');
@@ -853,6 +853,160 @@ function parseJsonlLine(parser, line, filePath, platformId, defaultModel) {
   };
 }
 
+// Dedicated Codex rollout JSONL parser:
+// - Persists `lastModel` from `turn_context` / `session_meta` across incremental reads
+// - Deduplicates repeated `event_msg/token_count` heartbeats using `total_token_usage` deltas
+// - Avoids double-counting when a session emits both `token_usage_record` and `event_msg/token_count`
+export function parseCodexJsonlLines(lines, prevState = null, defaultModel = 'gpt-5', fallbackAt = null, sessionTag = 'codex') {
+  const nextState = {
+    lastModel: prevState?.lastModel || null,
+    lastTotals: prevState?.lastTotals ? { ...prevState.lastTotals } : null,
+    sawUsageRecord: Boolean(prevState?.sawUsageRecord),
+    turnUsageRecordCount: Number(prevState?.turnUsageRecordCount) || 0,
+    turnTokenCountCount: Number(prevState?.turnTokenCountCount) || 0,
+  };
+  const records = [];
+  let sawThinking = false;
+
+  for (const line of lines || []) {
+    let obj;
+    try {
+      obj = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!obj || typeof obj !== 'object') continue;
+
+    const topType = String(obj.type || '');
+    const payload = obj.payload && typeof obj.payload === 'object' ? obj.payload : null;
+    const payloadType = String(payload?.type || '');
+    const at = obj.timestamp || obj.created_at || obj.at || fallbackAt || new Date().toISOString();
+
+    if (topType === 'turn_context') {
+      const m =
+        (typeof payload?.model === 'string' && payload.model.trim() ? formatFriendlyModelName(payload.model.trim()) : null) ||
+        extractModelFromObj(obj);
+      if (m) nextState.lastModel = m;
+      nextState.turnUsageRecordCount = 0;
+      nextState.turnTokenCountCount = 0;
+      sawThinking = true;
+      continue;
+    }
+
+    if (topType === 'session_meta') {
+      const m = extractModelFromObj(obj);
+      if (m && !nextState.lastModel) nextState.lastModel = m;
+      continue;
+    }
+
+    const isUsageRecord = topType === 'token_usage_record' || payloadType === 'token_usage_record';
+    if (isUsageRecord) {
+      const m = extractModelFromObj(obj);
+      if (m) nextState.lastModel = m;
+      const parsed = extractUsageHeuristic(obj, 0, false);
+      if (!parsed) continue;
+      nextState.sawUsageRecord = true;
+      // If an earlier event_msg/token_count already counted this exact turn before the new record appeared,
+      // skip duplicating it; otherwise emit authoritative record and keep totals aligned.
+      if (nextState.turnTokenCountCount > nextState.turnUsageRecordCount) {
+        nextState.turnUsageRecordCount += 1;
+        continue;
+      }
+      nextState.turnUsageRecordCount += 1;
+      if (nextState.lastTotals) {
+        nextState.lastTotals.inTok += parsed.inTok;
+        nextState.lastTotals.outTok += parsed.outTok;
+        nextState.lastTotals.cacheTok += parsed.cacheTok;
+      }
+      sawThinking = true;
+      records.push({
+        platform: 'codex',
+        model: nextState.lastModel || defaultModel || 'gpt-5',
+        inTok: parsed.inTok,
+        outTok: parsed.outTok,
+        cacheTok: parsed.cacheTok,
+        at,
+        session: sessionTag,
+        thinkingSignal: true,
+      });
+      continue;
+    }
+
+    const isTokenCount = topType === 'event_msg' && payloadType === 'token_count';
+    if (isTokenCount) {
+      const info = payload?.info && typeof payload.info === 'object' ? payload.info : payload;
+      const m = extractModelFromObj(payload);
+      if (m) nextState.lastModel = m;
+
+      // Always track cumulative totals if present so duplicate heartbeats are ignored accurately
+      const rawTotals = info?.total_token_usage ? extractUsageFields(info.total_token_usage) : null;
+      const rawLast = info?.last_token_usage ? extractUsageFields(info.last_token_usage) : null;
+
+      if (nextState.sawUsageRecord) {
+        if (rawTotals) nextState.lastTotals = rawTotals;
+        continue;
+      }
+
+      let delta = null;
+      if (rawTotals) {
+        const prevT = nextState.lastTotals || { inTok: 0, outTok: 0, cacheTok: 0 };
+        const dIn = Math.max(0, rawTotals.inTok - prevT.inTok);
+        const dOut = Math.max(0, rawTotals.outTok - prevT.outTok);
+        const dCache = Math.max(0, rawTotals.cacheTok - prevT.cacheTok);
+        nextState.lastTotals = rawTotals;
+        if (dIn + dOut + dCache === 0) continue; // Duplicate rate-limit / status heartbeat
+        delta = { inTok: dIn, outTok: dOut, cacheTok: dCache };
+      } else if (rawLast) {
+        delta = rawLast;
+      } else {
+        delta = extractUsageHeuristic(payload, 0, false);
+      }
+
+      if (!delta || delta.inTok + delta.outTok + delta.cacheTok === 0) continue;
+      nextState.turnTokenCountCount += 1;
+      sawThinking = true;
+      records.push({
+        platform: 'codex',
+        model: nextState.lastModel || defaultModel || 'gpt-5',
+        inTok: delta.inTok,
+        outTok: delta.outTok,
+        cacheTok: delta.cacheTok,
+        at,
+        session: sessionTag,
+        thinkingSignal: true,
+      });
+      continue;
+    }
+
+    // Ignore non-usage structural events cleanly; capture model hints if present
+    if (topType === 'response_item' || topType === 'event_msg' || topType === 'compacted') {
+      const m = extractModelFromObj(obj);
+      if (m) nextState.lastModel = m;
+      continue;
+    }
+
+    // Fallback for custom/legacy single-line Codex usage records
+    const m = extractModelFromObj(obj);
+    if (m) nextState.lastModel = m;
+    const fallbackParsed = extractUsageHeuristic(obj, 0, false);
+    if (fallbackParsed) {
+      sawThinking = true;
+      records.push({
+        platform: 'codex',
+        model: nextState.lastModel || defaultModel || 'gpt-5',
+        inTok: fallbackParsed.inTok,
+        outTok: fallbackParsed.outTok,
+        cacheTok: fallbackParsed.cacheTok,
+        at,
+        session: sessionTag,
+        thinkingSignal: true,
+      });
+    }
+  }
+
+  return { records, nextState, sawThinking };
+}
+
 function scanSpecialJsonFile(parser, filePath, prevCount, defaultModel) {
   let stat;
   try {
@@ -930,6 +1084,7 @@ export function ensureTokenState(state) {
       jsonCounts: {},
       dshProjState: {},
       genericLogState: {},
+      codexFileState: {},
       customWatchers: [],
       remainderEff: 0,
       totalInput: 0,
@@ -969,6 +1124,7 @@ export function ensureTokenState(state) {
   if (!tk.jsonCounts) tk.jsonCounts = {};
   if (!tk.dshProjState) tk.dshProjState = {};
   if (!tk.genericLogState) tk.genericLogState = tk.dshLogState || {};
+  if (!tk.codexFileState) tk.codexFileState = {};
   if (!Array.isArray(tk.customWatchers)) tk.customWatchers = [];
   if (!tk.platformBreakdown) tk.platformBreakdown = {};
   if (!tk.customPricing) tk.customPricing = {};
@@ -1044,20 +1200,45 @@ export function ensureTokenState(state) {
       if (k.endsWith('.zstd') || k.includes('.dsh')) delete tk.genericLogState[k];
     }
   }
+  // H1 migration: recompute stored USD costs with vendor-specific pricing (fixes deepseek-flash / dsh-model over-billing)
+  if (!tk.costMigratedV3) {
+    tk.costMigratedV3 = true;
+    recomputeAllModelCosts(state);
+  }
   return tk;
 }
 
 export function recomputeAllModelCosts(state) {
   const tk = ensureTokenState(state);
   let totalUsd = 0;
+  const platformCosts = {};
   for (const [modelName, stats] of Object.entries(tk.modelBreakdown || {})) {
     const pricing = resolveModelPricing(modelName, tk.customPricing);
     const cost = calculateCostUsd(stats.input, stats.output, stats.cache, pricing);
     stats.costUsd = Number(cost.toFixed(6));
     stats.pricingId = pricing.id;
     totalUsd += cost;
+    const plat = stats.platform || 'antigravity';
+    platformCosts[plat] = (platformCosts[plat] || 0) + cost;
   }
   tk.totalCostUsd = Number(totalUsd.toFixed(6));
+
+  for (const [plat, pStats] of Object.entries(tk.platformBreakdown || {})) {
+    if (Object.prototype.hasOwnProperty.call(platformCosts, plat)) {
+      pStats.costUsd = Number(platformCosts[plat].toFixed(6));
+    }
+  }
+
+  for (const item of tk.recentFeed || []) {
+    if (!item || !item.model) continue;
+    const pricing = resolveModelPricing(item.model, tk.customPricing);
+    const cost = calculateCostUsd(item.inTok || 0, item.outTok || 0, item.cacheTok || 0, pricing);
+    item.costUsd = Number(cost.toFixed(5));
+  }
+
+  if (tk.todayCostUsd > tk.totalCostUsd) {
+    tk.todayCostUsd = tk.totalCostUsd;
+  }
 }
 
 export function ingestManualUsage(
@@ -1312,7 +1493,26 @@ export function syncAllAigcTokens(state, dataDir, now = Date.now()) {
     }
 
     for (const filePath of src.files) {
-      if (src.parser === 'antigravity' || src.parser === 'generic-jsonl') {
+      if (src.parser === 'codex-jsonl') {
+        const prevOffset = tk.offsets[filePath] || 0;
+        const res = readNewLinesIncremental(filePath, prevOffset);
+        if (!res) continue;
+        tk.offsets[filePath] = res.newOffset;
+        const prevCodex = prevOffset > res.newOffset ? null : tk.codexFileState[filePath] || null;
+        const parsed = parseCodexJsonlLines(
+          res.lines,
+          prevCodex,
+          src.defaultModel,
+          new Date(res.mtimeMs).toISOString(),
+          path.basename(filePath, '.jsonl').slice(0, 8)
+        );
+        tk.codexFileState[filePath] = parsed.nextState;
+        noteActive(res.mtimeMs, 'codex', parsed.nextState.lastModel);
+        for (const rec of parsed.records) {
+          if (rec.inTok === 0 && rec.outTok === 0 && rec.cacheTok === 0) continue;
+          processRecord(rec);
+        }
+      } else if (src.parser === 'antigravity' || src.parser === 'generic-jsonl') {
         const prevOffset = tk.offsets[filePath] || 0;
         const res = readNewLinesIncremental(filePath, prevOffset);
         if (!res) continue;
