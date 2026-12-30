@@ -4,7 +4,17 @@ import {
   applyHostStyleVariables,
   applyHostFonts,
 } from '@modelcontextprotocol/ext-apps';
-import { uiIcon, cropSvg, fishSvg, fishInnerGroup, eventSvg, decorSvg } from './art.mjs';
+import {
+  uiIcon,
+  cropSvg,
+  fishSvg,
+  fishInnerGroup,
+  eventSvg,
+  decorSvg,
+  defensePlantSvg,
+  defenseZombieSvg,
+} from './art.mjs';
+import { getDefenseEngine } from './defense.mjs';
 
 const app = new App({ name: 'Token Farm', version: '2.1.0' }, {});
 const isStandaloneHttp = Boolean(window.__TOKEN_FARM_HTTP__ || window.parent === window);
@@ -95,13 +105,84 @@ function isInputFocused() {
 function applySnapshot(snap, initialTab = null) {
   if (!snap || typeof snap !== 'object') return;
   uiState.snap = snap;
-  if (initialTab && ['farm', 'pond', 'market', 'mastery'].includes(initialTab)) {
+  if (initialTab && ['farm', 'pond', 'defense', 'market', 'mastery'].includes(initialTab)) {
     uiState.tab = initialTab;
   }
   if (snap.lastToast && snap.lastToast.text) {
     showToast(snap.lastToast.text, snap.lastToast.ok !== false);
   }
+  if (uiState.tab === 'defense' && !uiState.bossMode && document.getElementById('pvz-canvas-slot')) {
+    updateTopbarInPlace(snap);
+    getDefenseEngine().syncSnapshot(snap);
+    return;
+  }
   if (!uiState.reelActive && !isInputFocused()) render();
+}
+
+let defenseQueue = Promise.resolve();
+
+function updateTopbarInPlace(snap) {
+  if (!snap) return;
+  const res = snap.resources || {};
+  const tk = snap.tokens || {};
+  const tokEl = document.querySelector('[data-top-pill="token"]');
+  const coinEl = document.querySelector('[data-top-pill="coin"]');
+  const waterEl = document.querySelector('[data-top-pill="water"]');
+  const totalTokEl = document.querySelector('[data-top-total-tok="1"]');
+  const totalUsdEl = document.querySelector('[data-top-total-usd="1"]');
+  if (tokEl) tokEl.innerHTML = `${uiIcon('bolt', 13)} ${res.tokenEnergy} 能量`;
+  if (coinEl) coinEl.innerHTML = `${uiIcon('coin', 13)} ${res.coins} 币`;
+  if (waterEl) waterEl.innerHTML = `${uiIcon('drop', 13)} ${res.water}/${res.tankCap} 水`;
+  if (totalTokEl) totalTokEl.textContent = fmtNum(tk.totalTokensAll);
+  if (totalUsdEl) totalUsdEl.textContent = fmtUsd(tk.totalCostUsd);
+  const packMap = {};
+  for (const pk of snap.defense?.wavePacks || []) packMap[pk.id] = pk.costTokens;
+  for (const b of document.querySelectorAll('[data-act="def_summon_wave"]')) {
+    const cost = packMap[b.dataset.pack] || 9999;
+    b.disabled = (res.tokenEnergy || 0) < cost;
+  }
+}
+
+async function rawCallServer(toolName, args = {}) {
+  if (isStandaloneHttp) {
+    const url = toolName === 'app_action' ? '/api/action' : '/api/sync';
+    const resp = await fetch(url, {
+      method: toolName === 'app_action' ? 'POST' : 'GET',
+      headers: toolName === 'app_action' ? { 'Content-Type': 'application/json' } : undefined,
+      body: toolName === 'app_action' ? JSON.stringify(args) : undefined,
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    return data?.structuredContent || data;
+  }
+  const res = await app.callServerTool({ name: toolName, arguments: args });
+  return res?.structuredContent || null;
+}
+
+function callDefenseAction(action, payload = {}, showToastOnDone = false) {
+  const task = defenseQueue.then(async () => {
+    try {
+      const snap = await rawCallServer('app_action', { action, payload });
+      if (!snap) return null;
+      uiState.snap = snap;
+      updateTopbarInPlace(snap);
+      getDefenseEngine().syncSnapshot(snap);
+      if (showToastOnDone && snap.lastToast?.text) {
+        showToast(snap.lastToast.text, snap.lastToast.ok !== false);
+        const toastEl = document.getElementById('pvz-inline-toast');
+        if (toastEl) {
+          toastEl.textContent = snap.lastToast.text;
+          toastEl.className = `pvz-inline-toast show ${snap.lastToast.ok === false ? 'err' : 'ok'}`;
+        }
+      }
+      return snap.lastToast?.ok === false ? null : snap;
+    } catch (err) {
+      showToast(`草坪同步失败：${err?.message || '请重试'}`, false);
+      return null;
+    }
+  });
+  defenseQueue = task.catch(() => {});
+  return task;
 }
 
 async function callServer(toolName, args = {}) {
@@ -1088,6 +1169,150 @@ function renderMasteryTab(snap) {
   `;
 }
 
+function renderDefenseTab(snap) {
+  const def = snap.defense || { plants: [], zombies: [], wavePacks: [] };
+  const eng = getDefenseEngine();
+  const userTokens = snap.resources?.tokenEnergy || 0;
+  const availSun = Math.floor(eng.tacticalSun || 0);
+  const { deployedPower } = eng.getDeployedStats();
+
+  return `
+    <div class="section-card pvz-shell">
+      <div class="section-head">
+        <span class="section-title">${uiIcon('shield', 15)} 守卫草坪 · Token 植物大战僵尸</span>
+        <div class="pvz-top-controls">
+          <button class="btn-soft" id="pvz-btn-speed" data-act="def_toggle_speed">${eng.speedMult}x 倍速</button>
+          <button class="btn-soft" id="pvz-btn-pause" data-act="def_toggle_pause">${eng.paused ? '继续守卫' : '暂停'}</button>
+          <button class="btn-soft" data-act="def_clear_board" title="清空当前草坪上的植物与僵尸重新排阵">重排草坪</button>
+        </div>
+      </div>
+
+      <div class="pvz-metrics">
+        <span class="pvz-metric"><span>当前波次</span><strong class="num" id="pvz-m-wave">第 ${def.wave || 1} 波</strong></span>
+        <span class="pvz-metric"><span>战术灵能</span><strong class="num" id="pvz-m-sun" style="color:var(--gold)">${availSun}</strong></span>
+        <span class="pvz-metric"><span>剩余怪潮预算</span><strong class="num" id="pvz-m-budget" style="color:var(--token)">${eng.getRemainingThreat()}</strong></span>
+        <span class="pvz-metric"><span>防线战力与上限</span><strong class="num" id="pvz-m-power">${deployedPower}</strong></span>
+        <span class="pvz-metric"><span>战绩 / 获币</span><strong class="num"><span id="pvz-m-kills">${def.totalKills || 0}</span> 杀 · <span id="pvz-m-coins">${def.totalCoinsEarned || 0}</span> 币</strong></span>
+      </div>
+
+      <div class="pvz-seed-bar">
+        ${(def.plants || []).map((p) => `
+          <button class="pvz-card ${!eng.shovelMode && eng.selectedPlantId === p.id ? 'selected' : ''}" data-act="def_select_plant" data-plant="${p.id}" title="${esc(p.name)}（${esc(p.role)}）：${esc(p.desc)}">
+            <span class="pvz-cd-mask"></span>
+            <span class="pvz-card-role">${esc(p.role)}</span>
+            ${defensePlantSvg(p.id, 34)}
+            <span class="pvz-card-name">${esc(p.name)}</span>
+            <span class="pvz-card-cost num">${p.costTokens} 能量</span>
+          </button>
+        `).join('')}
+        <button class="pvz-card pvz-shovel ${eng.shovelMode ? 'active' : ''}" id="pvz-btn-shovel" data-act="def_toggle_shovel" title="铲除已放置植物，返还 50% 战术灵能">
+          <span class="pvz-card-role">工具</span>
+          ${uiIcon('shovel', 24)}
+          <span class="pvz-card-name">铁铲</span>
+          <span class="pvz-card-cost">返50%能</span>
+        </button>
+      </div>
+
+      <div class="pvz-stage-wrap">
+        <div id="pvz-canvas-slot" class="pvz-canvas-slot"></div>
+      </div>
+
+      <div class="pvz-status-bar">
+        <span class="pvz-status-dot"></span>
+        <span id="pvz-status-text">${esc(eng.statusLine)}</span>
+      </div>
+      <div id="pvz-inline-toast" class="pvz-inline-toast"></div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">${uiIcon('target', 15)} Token 召唤新一波僵尸（已有植物可直接刷怪赚金币）</span>
+        <span class="muted-note">严格按当前防线战力动态限强 · 绝不超模</span>
+      </div>
+      <div class="pvz-pack-grid">
+        ${(def.wavePacks || []).map((pk) => `
+          <div class="pvz-pack-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong>${esc(pk.name)}</strong>
+              <span class="lv-pill num">预算 +${pk.threatBudget}</span>
+            </div>
+            <div class="muted-note">${esc(pk.desc)}</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
+              <span class="num" style="font-size:11.5px;color:var(--gold);font-weight:700;">预计掉落 ~${pk.maxCoinYield} 币</span>
+              <button class="btn-primary num" data-act="def_summon_wave" data-pack="${pk.id}" ${userTokens < pk.costTokens ? 'disabled' : ''}>
+                ${uiIcon('bolt', 13)} ${pk.costTokens} 能量召唤
+              </button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">${uiIcon('chart', 15)} 公平动态刷怪规则与僵尸赏金图鉴</span>
+        <span class="muted-note">本场已投入 Token 能量：${def.sessionTokensSpent || 0}</span>
+      </div>
+      <div class="pvz-codex-grid">
+        ${(def.zombies || []).map((z) => {
+          const unlocked = deployedPower >= z.minDeployedPower && (def.sessionTokensSpent || 0) >= z.minSessionTokens;
+          return `
+            <div class="pvz-codex-card ${unlocked ? 'unlocked' : 'locked'}">
+              <div style="display:flex;align-items:center;gap:8px;">
+                ${defenseZombieSvg(z.id, 30)}
+                <div style="flex:1;min-width:0;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+                    <strong>${esc(z.name)}</strong>
+                    <span class="num" style="color:var(--gold);font-weight:700;font-size:11.5px;">+${z.coinDrop} 币</span>
+                  </div>
+                  <div class="muted-note" style="font-size:10.5px;">血量 ${z.hp + (z.armorHp || 0)} · ${unlocked ? '当前战力可应对' : `需战力 >= ${z.minDeployedPower} 且投入 >= ${z.minSessionTokens} 能`}</div>
+                </div>
+              </div>
+              <div class="muted-note" style="font-size:11px;margin-top:4px;">${esc(z.desc)}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function mountDefenseIfActive(snap) {
+  const eng = getDefenseEngine();
+  if (uiState.tab !== 'defense' || uiState.bossMode) {
+    eng.unmount();
+    return;
+  }
+  const slotEl = document.getElementById('pvz-canvas-slot');
+  if (!slotEl) return;
+  const hudRefs = {
+    statusEl: document.getElementById('pvz-status-text'),
+    sunEl: document.getElementById('pvz-m-sun'),
+    waveEl: document.getElementById('pvz-m-wave'),
+    budgetEl: document.getElementById('pvz-m-budget'),
+    powerEl: document.getElementById('pvz-m-power'),
+    killsEl: document.getElementById('pvz-m-kills'),
+    coinsEl: document.getElementById('pvz-m-coins'),
+    pauseBtn: document.getElementById('pvz-btn-pause'),
+    speedBtn: document.getElementById('pvz-btn-speed'),
+    shovelBtn: document.getElementById('pvz-btn-shovel'),
+    cardEls: Array.from(document.querySelectorAll('.pvz-card[data-plant]')),
+  };
+  eng.mount(slotEl, hudRefs, snap, {
+    onPlant: (plantId, sunUsed) => callDefenseAction('defense_plant', { plantId, sunUsed }, false),
+    onClaimKills: (kills, waveCleared, waveKills) =>
+      callDefenseAction('defense_claim_kills', { kills, waveCleared, waveKills }, waveCleared),
+    onToast: (msg, ok) => {
+      showToast(msg, ok);
+      const toastEl = document.getElementById('pvz-inline-toast');
+      if (toastEl) {
+        toastEl.textContent = msg;
+        toastEl.className = `pvz-inline-toast show ${ok ? 'ok' : 'err'}`;
+      }
+    },
+  });
+}
+
 function render() {
   const root = document.getElementById('app');
   if (!root) return;
@@ -1095,6 +1320,7 @@ function render() {
   if (!snap) return;
 
   if (uiState.bossMode) {
+    getDefenseEngine().unmount();
     root.innerHTML = renderBossMode(snap);
     return;
   }
@@ -1104,6 +1330,7 @@ function render() {
   const tk = snap.tokens || {};
   const farmReady = snap.plots.some((p) => p.ready || p.event);
   const pondReady = snap.pond.slots.some((s) => s.ready) || Boolean(snap.pond.wildRipple);
+  const defenseActiveDot = Boolean((snap.defense?.threatBudget || 0) >= 6);
   const orderReady = snap.orders.some((ord) =>
     ord.items.every((it) => {
       const def = it.kind === 'fish'
@@ -1116,6 +1343,7 @@ function render() {
   let bodyHtml = '';
   if (uiState.tab === 'farm') bodyHtml = renderFarmTab(snap);
   else if (uiState.tab === 'pond') bodyHtml = renderPondTab(snap);
+  else if (uiState.tab === 'defense') bodyHtml = renderDefenseTab(snap);
   else if (uiState.tab === 'market') bodyHtml = renderMarketTab(snap);
   else bodyHtml = renderMasteryTab(snap);
 
@@ -1147,19 +1375,19 @@ function render() {
           </span>
         </div>
         <button class="telemetry-mini" data-act="goto_tab" data-tab="mastery" title="查看各模型 $/1M 美元单价与总消耗">
-          <span>总 Token <strong>${fmtNum(tk.totalTokensAll)}</strong></span>
-          <span>折算 <strong>${fmtUsd(tk.totalCostUsd)}</strong></span>
+          <span>总 Token <strong data-top-total-tok="1">${fmtNum(tk.totalTokensAll)}</strong></span>
+          <span>折算 <strong data-top-total-usd="1">${fmtUsd(tk.totalCostUsd)}</strong></span>
         </button>
       </div>
 
       <div class="resource-bar">
-        <button class="res-pill token num" data-act="goto_tab" data-tab="mastery" title="多平台 AIGC 真实 Token 转化，用于买水、买地、扩塘">
+        <button class="res-pill token num" data-top-pill="token" data-act="goto_tab" data-tab="mastery" title="多平台 AIGC 真实 Token 转化，用于买水、买地、扩塘与召唤植物">
           ${uiIcon('bolt', 13)} ${res.tokenEnergy} 能量
         </button>
-        <button class="res-pill water num" data-act="open_water_shop" title="点击打开灵泉买水面板">
+        <button class="res-pill water num" data-top-pill="water" data-act="open_water_shop" title="点击打开灵泉买水面板">
           ${uiIcon('drop', 13)} ${res.water}/${res.tankCap} 水
         </button>
-        <span class="res-pill coin num" title="农庄币：买种子、鱼苗、松土、风物摆件">${uiIcon('coin', 13)} ${res.coins} 币</span>
+        <span class="res-pill coin num" data-top-pill="coin" title="农庄币：买种子、鱼苗、松土、风物摆件">${uiIcon('coin', 13)} ${res.coins} 币</span>
         <span class="res-pill eco num" title="田间虫饵：鱼塘投喂加速 +25%">${uiIcon('bug', 13)} 虫饵 ${res.bugs}</span>
         <span class="res-pill eco num" title="富氧塘泥水：浇田额外 +7 地块经验">${uiIcon('bubble', 13)} 塘水 ${res.pondWater}</span>
       </div>
@@ -1188,6 +1416,10 @@ function render() {
         ${uiIcon('fish', 17)}<span>鱼塘</span>
         ${pondReady ? '<span class="nav-dot"></span>' : ''}
       </button>
+      <button class="nav-btn ${uiState.tab === 'defense' ? 'active' : ''}" data-act="goto_tab" data-tab="defense">
+        ${uiIcon('shield', 17)}<span>守卫草坪</span>
+        ${defenseActiveDot ? '<span class="nav-dot"></span>' : ''}
+      </button>
       <button class="nav-btn ${uiState.tab === 'market' ? 'active' : ''}" data-act="goto_tab" data-tab="market">
         ${uiIcon('market', 17)}<span>集市订单</span>
         ${orderReady ? '<span class="nav-dot"></span>' : ''}
@@ -1197,6 +1429,8 @@ function render() {
       </button>
     </nav>
   `;
+
+  mountDefenseIfActive(snap);
 }
 
 // Smooth 60fps fishing mini-game loop
@@ -1384,6 +1618,36 @@ document.addEventListener('click', (e) => {
     doAction('remove_custom_watcher', { id: btn.dataset.id });
     return;
   }
+  if (act === 'def_select_plant') {
+    getDefenseEngine().selectPlant(btn.dataset.plant);
+    return;
+  }
+  if (act === 'def_toggle_shovel') {
+    getDefenseEngine().toggleShovel();
+    return;
+  }
+  if (act === 'def_toggle_pause') {
+    getDefenseEngine().togglePause();
+    return;
+  }
+  if (act === 'def_toggle_speed') {
+    getDefenseEngine().toggleSpeed();
+    return;
+  }
+  if (act === 'def_clear_board') {
+    getDefenseEngine().clearBoard();
+    return;
+  }
+  if (act === 'def_summon_wave') {
+    callDefenseAction('defense_summon_wave', { packId: btn.dataset.pack }, true).then((snap) => {
+      if (snap && uiState.tab === 'defense') {
+        const eng = getDefenseEngine();
+        if (eng.paused) eng.paused = false;
+        eng.updateHud();
+      }
+    });
+    return;
+  }
 
   switch (act) {
     case 'plant':
@@ -1527,7 +1791,7 @@ setInterval(() => {
     if (snap.pond.nextRippleInSec === 0) syncNow(true);
   }
 
-  if (needFullRender) render();
+  if (needFullRender && uiState.tab !== 'defense') render();
 }, 1000);
 
 // Frequent 8-second live sync so active AI thinking & fresh tokens appear almost instantaneously
@@ -1554,7 +1818,7 @@ function applyHostContext(ctx) {
 }
 
 app.ontoolinput = ({ arguments: args }) => {
-  if (args?.tab && ['farm', 'pond', 'market', 'mastery'].includes(args.tab)) {
+  if (args?.tab && ['farm', 'pond', 'defense', 'market', 'mastery'].includes(args.tab)) {
     uiState.tab = args.tab;
   }
 };

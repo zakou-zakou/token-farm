@@ -1,6 +1,6 @@
 {
   "name": "token-farm",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "摸鱼田园 · Token Farm — 全平台统一内核、零表情包矢量种田养鱼插件，基于多平台工作 AI 真实 Token 消耗与每 1M 美元定价，支持 AI 思考 1.50x 加速与反膨胀均衡养成。",
   "license": "MIT",
   "private": true,
