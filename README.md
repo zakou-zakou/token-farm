@@ -68,6 +68,8 @@ node install.mjs
 ### 各主流 AI 接入示例
 
 - **DeepSeek Harness (`dsh`)**：
+  - 推荐：安装原生插件包 `integrations/dsh-token-farm/`，在 DSH 左侧栏获得「摸鱼田园」入口与内嵌 UI；详见 [DSH 插件说明](./integrations/dsh-token-farm/README.md)。插件启动的运行时写入 `~/.token-farm/runtime.json`，界面自动跟随实际端口/PID。
+  - 仅需 MCP 工具时，也可用传统补丁：
   ```bash
   dsh --profile web --patch "~/.token-farm/adapters/dsh-cordis.patch.yml"
   ```
@@ -105,6 +107,7 @@ token-farm/
 │   └── token-farm.mjs      # 预构建零依赖统一后端核心
 ├── assets/logo.svg         # 矢量图标
 ├── skills/token-farm/      # Agent Skill 说明
+├── integrations/dsh-token-farm/ # DSH 原生插件：左侧入口、内嵌 UI、runtime.json 动态端口
 ├── scripts/build-all.mjs   # 一键构建、零表情校验与通用压缩包打包脚本
 ├── install.mjs             # 跨平台中立安装与原地升级脚本
 └── package.json
