@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Square 128x128 icon with ~10% outer margin and high contrast for both light and dark themes -->
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#357a55" />
+      <stop offset="100%" stop-color="#1e6378" />
+    </linearGradient>
+    <linearGradient id="water" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#5cc8de" />
+      <stop offset="100%" stop-color="#2286a6" />
+    </linearGradient>
+    <linearGradient id="leaf" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b8f288" />
+      <stop offset="100%" stop-color="#56b868" />
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="104" height="104" rx="26" fill="url(#bg)" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2" />
+  <!-- Pond wave bottom -->
+  <path d="M16 78 Q42 68 64 78 T112 78 L112 92 Q112 112 92 112 L36 112 Q16 112 16 92 Z" fill="url(#water)" />
+  <!-- Warm soil hill -->
+  <path d="M18 79 Q48 56 78 78 L78 88 L18 88 Z" fill="#9c6c42" />
+  <!-- Sprout stem & leaves -->
+  <path d="M46 68 Q46 48 48 38" stroke="#c8f79b" stroke-width="4.5" stroke-linecap="round" fill="none" />
+  <path d="M47 45 C31 43 26 28 40 25 C49 23 51 36 47 45 Z" fill="url(#leaf)" />
+  <path d="M48 40 C64 36 72 22 57 20 C48 19 46 31 48 40 Z" fill="#9de673" />
+  <!-- Cute fish jumping in pond -->
+  <g transform="translate(78, 91) rotate(-10)">
+    <ellipse cx="0" cy="0" rx="14" ry="8" fill="#ff9e4a" stroke="#fff3d6" stroke-width="1.5" />
+    <path d="M12 0 L22 -7 L20 0 L22 7 Z" fill="#ff7b3b" />
+    <circle cx="-6" cy="-1.5" r="2" fill="#1d2b2a" />
+  </g>
+  <!-- Sparkling Token Droplet top-right -->
+  <path d="M92 26 C92 26 102 39 102 46 A10 10 0 1 1 82 46 C82 39 92 26 92 26 Z" fill="#ffd86b" stroke="#fff7d6" stroke-width="1.5" />
+  <circle cx="89" cy="44" r="2.2" fill="#ffffff" opacity="0.8" />
+</svg>

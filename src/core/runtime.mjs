@@ -54,6 +54,57 @@ function resolveDataDir(explicit) {
   return path.join(os.homedir(), '.token-farm', 'data');
 }
 
+function runtimeInfoFile() {
+  return process.env.TOKEN_FARM_RUNTIME_FILE || path.join(os.homedir(), '.token-farm', 'runtime.json');
+}
+
+function clearRuntimeInfo() {
+  try {
+    const file = runtimeInfoFile();
+    const info = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (info?.pid === process.pid) fs.rmSync(file, { force: true });
+  } catch {}
+}
+
+let runtimeInfoCleanupInstalled = false;
+
+function writeRuntimeInfo(handle, mode) {
+  const file = runtimeInfoFile();
+  const payload = {
+    schema: 1,
+    pid: process.pid,
+    host: '127.0.0.1',
+    port: handle.port,
+    url: handle.url,
+    mode,
+    dataDir: resolveDataDir(optsForRuntimeInfo.dataDir),
+    startedAt: new Date().toISOString(),
+  };
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    fs.renameSync(tmp, file);
+  } catch {
+    try {
+      fs.writeFileSync(file, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    } catch {}
+  }
+  if (!runtimeInfoCleanupInstalled) {
+    runtimeInfoCleanupInstalled = true;
+    process.once('exit', clearRuntimeInfo);
+    for (const signal of ['SIGINT', 'SIGTERM']) {
+      process.once(signal, () => {
+        clearRuntimeInfo();
+        process.exit(0);
+      });
+    }
+  }
+}
+
+// Set after argument parsing; writeRuntimeInfo only runs once the HTTP bridge starts.
+const optsForRuntimeInfo = { dataDir: '' };
+
 function readRawAppHtml() {
   const candidates = [
     process.env.TOKEN_FARM_APP_HTML,
@@ -262,7 +313,10 @@ function summarize(snap, url = null) {
 async function runUnifiedMcpMode(store, opts) {
   let webHandle = null;
   const ensureWeb = async () => {
-    if (!webHandle) webHandle = await startHttpServer(store, opts.port);
+    if (!webHandle) {
+      webHandle = await startHttpServer(store, opts.port);
+      writeRuntimeInfo(webHandle, 'mcp');
+    }
     return webHandle;
   };
 
@@ -471,13 +525,16 @@ async function runUnifiedMcpMode(store, opts) {
 }
 
 const opts = parseArgs(process.argv.slice(2));
+optsForRuntimeInfo.dataDir = opts.dataDir;
 const dataDir = resolveDataDir(opts.dataDir);
 const store = new FarmStore(dataDir);
 
 if (opts.mcp) {
   await runUnifiedMcpMode(store, opts);
 } else {
-  const { url } = await startHttpServer(store, opts.port);
+  const handle = await startHttpServer(store, opts.port);
+  writeRuntimeInfo(handle, 'standalone');
+  const { url } = handle;
   const snap = store.syncSnapshot();
   const detected = snap.tokens.platforms.filter((p) => p.detected).map((p) => p.name);
   console.log('==========================================================');
