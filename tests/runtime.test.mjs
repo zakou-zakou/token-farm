@@ -17,12 +17,34 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PLUGIN_DIR = path.join(ROOT, 'integrations', 'dsh-token-farm');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function listenOnEphemeralPort() {
+function listen(server, port) {
   return new Promise((resolve, reject) => {
-    const server = net.createServer();
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve(server));
+    server.listen(port, '127.0.0.1', resolve);
   });
+}
+
+// Windows can reserve large blocks of ephemeral ports. Find a deliberately blocked port
+// whose immediate successor is bindable so the fallback path itself is deterministic.
+async function listenOnBlockedPortWithFreeSuccessor() {
+  for (let port = 39000; port < 45000; port++) {
+    const blocked = net.createServer();
+    try {
+      await listen(blocked, port);
+    } catch {
+      continue;
+    }
+    const probe = net.createServer();
+    try {
+      await listen(probe, port + 1);
+      await closeServer(probe);
+      return blocked;
+    } catch {
+      await closeServer(probe);
+      await closeServer(blocked);
+    }
+  }
+  throw new Error('no usable consecutive loopback ports found for runtime test');
 }
 
 function closeServer(server) {
@@ -30,7 +52,7 @@ function closeServer(server) {
 }
 
 test('MCP --serve-ui 在首选端口被占用时写出真实端口与 PID 的 runtime.json', async () => {
-  const occupied = await listenOnEphemeralPort();
+  const occupied = await listenOnBlockedPortWithFreeSuccessor();
   const blockedPort = occupied.address().port;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-runtime-info-'));
   const runtimeFile = path.join(tmp, 'runtime.json');
@@ -58,6 +80,10 @@ test('MCP --serve-ui 在首选端口被占用时写出真实端口与 PID 的 ru
       }
     );
     let exited = false;
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString();
+    });
     child.once('exit', () => {
       exited = true;
     });
@@ -68,7 +94,9 @@ test('MCP --serve-ui 在首选端口被占用时写出真实端口与 PID 的 ru
         raw = fs.readFileSync(runtimeFile, 'utf8');
         if (raw.trim()) break;
       }
-      if (exited) throw new Error(`runtime exited before writing runtime.json (exit ${child.exitCode})`);
+      if (exited) {
+        throw new Error(`runtime exited before writing runtime.json (exit ${child.exitCode}): ${stderr.slice(-500)}`);
+      }
       await sleep(100);
     }
     assert.ok(raw.trim(), 'runtime.json was not written in time');
