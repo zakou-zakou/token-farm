@@ -28,6 +28,19 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(__dirname, '..');
 const APP_URI = 'ui://token-farm/app.html';
 
+function resolveAppVersion() {
+  if (typeof __TOKEN_FARM_VERSION__ === 'string' && __TOKEN_FARM_VERSION__) {
+    return __TOKEN_FARM_VERSION__;
+  }
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8'));
+    if (pkg?.version) return String(pkg.version);
+  } catch {}
+  return '3.3.0';
+}
+
+const APP_VERSION = resolveAppVersion();
+
 function parseArgs(argv) {
   const opts = {
     mcp: false,
@@ -40,7 +53,10 @@ function parseArgs(argv) {
     if (arg === '--mcp' || arg === '--mcp-app') opts.mcp = true;
     else if (arg === '--no-open') opts.noOpen = true;
     else if (arg === '--serve-ui') opts.serveUi = true;
-    else if (arg.startsWith('--port=')) opts.port = Number(arg.slice('--port='.length)) || 3846;
+    else if (arg.startsWith('--port=')) {
+      const n = Number(arg.slice('--port='.length));
+      if (Number.isInteger(n) && n >= 0 && n <= 65535) opts.port = n;
+    }
     else if (arg.startsWith('--data_dir=')) opts.dataDir = arg.slice('--data_dir='.length).trim();
   }
   return opts;
@@ -249,7 +265,7 @@ function startHttpServer(store, preferredPort) {
 
       if (req.method === 'GET' && urlPath === '/healthz') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end('{"ok":true,"version":"3.0.0"}');
+        res.end(JSON.stringify({ ok: true, version: APP_VERSION }));
         return;
       }
 
@@ -322,7 +338,7 @@ async function runUnifiedMcpMode(store, opts) {
 
   const server = new McpServer({
     name: 'token-farm',
-    version: '3.0.0',
+    version: APP_VERSION,
   });
 
   function hostSupportsMcpApps() {
@@ -381,8 +397,8 @@ async function runUnifiedMcpMode(store, opts) {
       let fallbackUrl = null;
       if (!hostSupportsMcpApps()) {
         const handle = await ensureWeb();
-        fallbackUrl = handle.url;
-        if (!opts.noOpen) openBrowser(fallbackUrl);
+        fallbackUrl = args?.tab ? `${handle.url}/?tab=${encodeURIComponent(args.tab)}` : handle.url;
+        if (!opts.noOpen && !opts.serveUi) openBrowser(fallbackUrl);
       }
       return {
         content: [{ type: 'text', text: summarize(snap, fallbackUrl) }],
@@ -482,6 +498,12 @@ async function runUnifiedMcpMode(store, opts) {
       _meta: { ui: { visibility: ['app'] } },
     },
     async () => {
+      if (!hostSupportsMcpApps()) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'Internal MCP Apps tool app_sync_state is not available for standard MCP hosts.' }],
+        };
+      }
       const snap = store.syncSnapshot();
       return { content: [{ type: 'text', text: 'synced' }], structuredContent: snap };
     }
@@ -500,6 +522,12 @@ async function runUnifiedMcpMode(store, opts) {
       _meta: { ui: { visibility: ['app'] } },
     },
     async ({ action, payload }) => {
+      if (!hostSupportsMcpApps()) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'Internal MCP Apps tool app_action is not available for standard MCP hosts.' }],
+        };
+      }
       const { result, snapshot } = store.runAction(action, payload || {});
       return { content: [{ type: 'text', text: result.message || 'ok' }], structuredContent: snapshot };
     }
@@ -538,7 +566,7 @@ if (opts.mcp) {
   const snap = store.syncSnapshot();
   const detected = snap.tokens.platforms.filter((p) => p.detected).map((p) => p.name);
   console.log('==========================================================');
-  console.log('  摸鱼田园 · Token Farm v3.0 (全平台统一内核)');
+  console.log(`  摸鱼田园 · Token Farm v${APP_VERSION} (全平台统一内核)`);
   console.log('==========================================================');
   console.log(`  互动界面: ${url}`);
   console.log(`  存档目录: ${dataDir}`);

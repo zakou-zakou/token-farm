@@ -16,8 +16,26 @@ import {
 } from './art.mjs';
 import { getDefenseEngine } from './defense.mjs';
 
-const app = new App({ name: 'Token Farm', version: '2.1.0' }, {});
+const APP_VERSION = typeof __TOKEN_FARM_VERSION__ === 'string' ? __TOKEN_FARM_VERSION__ : '3.3.0';
+const VALID_TABS = new Set(['farm', 'pond', 'defense', 'market', 'mastery']);
+const app = new App({ name: 'Token Farm', version: APP_VERSION }, {});
 const isStandaloneHttp = Boolean(window.__TOKEN_FARM_HTTP__ || window.parent === window);
+
+function readTabFromLocation() {
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    const qTab = (params.get('tab') || '').trim().toLowerCase();
+    if (VALID_TABS.has(qTab)) return qTab;
+    const rawHash = String(window.location.hash || '').replace(/^#/, '').trim();
+    if (rawHash) {
+      if (VALID_TABS.has(rawHash.toLowerCase())) return rawHash.toLowerCase();
+      const hParams = new URLSearchParams(rawHash);
+      const hTab = (hParams.get('tab') || '').trim().toLowerCase();
+      if (VALID_TABS.has(hTab)) return hTab;
+    }
+  } catch {}
+  return null;
+}
 
 const uiState = {
   snap: null,
@@ -288,7 +306,7 @@ function renderBossMode(snap) {
     <div class="boss-screen">
       <div class="boss-header">
         <div>
-          <strong>AIGC_MULTI_PROVIDER_TELEMETRY v2.0</strong>
+          <strong>AIGC_MULTI_PROVIDER_TELEMETRY v${esc(APP_VERSION)}</strong>
           &nbsp;|&nbsp; THINKING: <span style="color:var(--think)">${snap.thinking.active ? 'ACTIVE_INFERENCE' : 'IDLE'}</span>
           &nbsp;|&nbsp; DATE: ${esc(tk.todayDate)}
         </div>
@@ -1840,6 +1858,15 @@ async function init() {
     const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     uiState.theme = savedTheme || (prefersDark ? 'dark' : 'light');
     document.documentElement.dataset.theme = uiState.theme;
+    const locTab = readTabFromLocation();
+    if (locTab) uiState.tab = locTab;
+    window.addEventListener('hashchange', () => {
+      const nextTab = readTabFromLocation();
+      if (nextTab && nextTab !== uiState.tab) {
+        uiState.tab = nextTab;
+        render();
+      }
+    });
     await syncNow(true);
     return;
   }

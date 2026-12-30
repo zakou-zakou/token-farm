@@ -1727,58 +1727,199 @@ export function buildViewSnapshot(state, now = Date.now(), lastToast = null) {
   };
 }
 
+const LOCK_SLEEP_BUF = typeof SharedArrayBuffer === 'function'
+  ? new Int32Array(new SharedArrayBuffer(4))
+  : null;
+
+function syncSleepMs(ms) {
+  const wait = Math.max(1, Math.floor(ms));
+  if (LOCK_SLEEP_BUF) {
+    try {
+      Atomics.wait(LOCK_SLEEP_BUF, 0, 0, wait);
+      return;
+    } catch {}
+  }
+  const end = Date.now() + wait;
+  while (Date.now() < end) {
+    // fallback only when SharedArrayBuffer is unavailable
+  }
+}
+
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+function tryClearStaleLock(lockPath, staleMs = 15_000) {
+  try {
+    const stat = fs.statSync(lockPath);
+    let ownerPid = 0;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+      ownerPid = Number(parsed?.pid) || 0;
+    } catch {}
+    const expired = Date.now() - stat.mtimeMs > staleMs;
+    const deadOwner = ownerPid > 0 && ownerPid !== process.pid && !isPidAlive(ownerPid);
+    if (expired || deadOwner) {
+      fs.unlinkSync(lockPath);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+function withStateLock(lockPath, fn, timeoutMs = 4000) {
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+  const deadline = Date.now() + timeoutMs;
+  let acquired = false;
+
+  while (Date.now() < deadline) {
+    try {
+      const fd = fs.openSync(lockPath, 'wx');
+      try {
+        fs.writeSync(fd, `${JSON.stringify({ pid: process.pid, at: Date.now() })}\n`);
+      } finally {
+        fs.closeSync(fd);
+      }
+      acquired = true;
+      break;
+    } catch (err) {
+      if (err?.code !== 'EEXIST') break;
+      if (tryClearStaleLock(lockPath)) continue;
+      syncSleepMs(12 + Math.floor(Math.random() * 18));
+    }
+  }
+
+  try {
+    return fn();
+  } finally {
+    if (acquired) {
+      try {
+        const cur = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+        if (cur?.pid === process.pid) fs.unlinkSync(lockPath);
+      } catch {
+        try { fs.unlinkSync(lockPath); } catch {}
+      }
+    }
+  }
+}
+
 export class FarmStore {
   constructor(dataDir) {
     this.dataDir = dataDir;
     this.filePath = path.join(dataDir, 'state.json');
+    this.lockPath = path.join(dataDir, 'state.lock');
+    this.lastDiskMtimeMs = -1;
+    this.lastDiskSize = -1;
+    this.saveSeq = 0;
     fs.mkdirSync(dataDir, { recursive: true });
-    this.state = this.load();
-    syncAndTick(this.state, this.dataDir);
-    this.save();
+    withStateLock(this.lockPath, () => {
+      this.state = this.load();
+      syncAndTick(this.state, this.dataDir);
+      this.save();
+    });
+  }
+
+  recordDiskSig() {
+    try {
+      const st = fs.statSync(this.filePath);
+      this.lastDiskMtimeMs = st.mtimeMs;
+      this.lastDiskSize = st.size;
+    } catch {
+      this.lastDiskMtimeMs = -1;
+      this.lastDiskSize = -1;
+    }
+  }
+
+  reloadIfChangedOnDisk() {
+    try {
+      const st = fs.statSync(this.filePath);
+      if (st.mtimeMs !== this.lastDiskMtimeMs || st.size !== this.lastDiskSize) {
+        this.state = this.load();
+      }
+    } catch {
+      if (!this.state) this.state = createInitialState();
+    }
   }
 
   load() {
     try {
       if (fs.existsSync(this.filePath)) {
+        const st = fs.statSync(this.filePath);
         const raw = fs.readFileSync(this.filePath, 'utf8');
         const parsed = JSON.parse(raw);
         if (parsed && parsed.version === 1 && Array.isArray(parsed.plots)) {
+          this.lastDiskMtimeMs = st.mtimeMs;
+          this.lastDiskSize = st.size;
           return parsed;
         }
       }
     } catch {}
+    this.lastDiskMtimeMs = -1;
+    this.lastDiskSize = -1;
     return createInitialState();
   }
 
   save() {
+    const tmp = `${this.filePath}.${process.pid}.${++this.saveSeq}.tmp`;
+    const serialized = JSON.stringify(this.state);
     try {
       fs.mkdirSync(this.dataDir, { recursive: true });
-      const tmp = `${this.filePath}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(this.state), 'utf8');
-      fs.renameSync(tmp, this.filePath);
+      fs.writeFileSync(tmp, serialized, 'utf8');
+      let renamed = false;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        try {
+          fs.renameSync(tmp, this.filePath);
+          renamed = true;
+          break;
+        } catch (err) {
+          if (attempt < 5 && (err?.code === 'EPERM' || err?.code === 'EBUSY' || err?.code === 'EACCES')) {
+            syncSleepMs(15);
+            continue;
+          }
+          throw err;
+        }
+      }
+      if (!renamed) fs.writeFileSync(this.filePath, serialized, 'utf8');
     } catch {
       try {
-        fs.writeFileSync(this.filePath, JSON.stringify(this.state), 'utf8');
+        fs.writeFileSync(this.filePath, serialized, 'utf8');
       } catch {}
+    } finally {
+      try {
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+      } catch {}
+      this.recordDiskSig();
     }
   }
 
   syncSnapshot(toast = null) {
-    const now = Date.now();
-    syncAndTick(this.state, this.dataDir, now);
-    this.save();
-    return buildViewSnapshot(this.state, now, toast);
+    return withStateLock(this.lockPath, () => {
+      const now = Date.now();
+      this.reloadIfChangedOnDisk();
+      syncAndTick(this.state, this.dataDir, now);
+      this.save();
+      return buildViewSnapshot(this.state, now, toast);
+    });
   }
 
   runAction(action, payload = {}) {
-    const now = Date.now();
-    const res = performAction(this.state, action, payload, now, this.dataDir);
-    this.save();
-    const snapshot = buildViewSnapshot(this.state, now, {
-      ok: res.ok,
-      text: res.message,
-      at: now,
+    return withStateLock(this.lockPath, () => {
+      const now = Date.now();
+      this.reloadIfChangedOnDisk();
+      const res = performAction(this.state, action, payload, now, this.dataDir);
+      this.save();
+      const snapshot = buildViewSnapshot(this.state, now, {
+        ok: res.ok,
+        text: res.message,
+        at: now,
+      });
+      return { result: res, snapshot };
     });
-    return { result: res, snapshot };
   }
 }

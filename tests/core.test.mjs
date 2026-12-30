@@ -17,7 +17,11 @@ import {
   calculateCostUsd,
   resolveModelPricing,
 } from '../src/core/pricing.mjs';
-import { computeTurnEffectiveTokens } from '../src/core/telemetry.mjs';
+import {
+  computeTurnEffectiveTokens,
+  ensureTokenState,
+  parseCodexJsonlLines,
+} from '../src/core/telemetry.mjs';
 
 // Keep unit tests deterministic even while DSH/Codex/Claude are actively writing local logs.
 process.env.TOKEN_FARM_DISABLE_HOST_LOGS = '1';
@@ -202,4 +206,168 @@ test('守卫草坪 Token 换植物、向阳花防通胀与服务端赏金上限�
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('H1: 厂商特异性模型匹配优先于泛化关键词，DeepSeek Flash 与 dsh-model 不再误判', () => {
+  assert.equal(resolveModelPricing('deepseek-flash').id, 'deepseek-v3');
+  assert.equal(resolveModelPricing('deepseek-v4-flash').id, 'deepseek-v3');
+  assert.equal(resolveModelPricing('dsh-model').id, 'deepseek-v3');
+  assert.equal(resolveModelPricing('deepseek-reasoner').id, 'deepseek-r1');
+  assert.equal(resolveModelPricing('deepseek-r1').id, 'deepseek-r1');
+  assert.equal(resolveModelPricing('deepseek-mini').id, 'deepseek-v3');
+  assert.equal(resolveModelPricing('qwen3-flash').id, 'qwen-max');
+  assert.equal(resolveModelPricing('glm-4-flash').id, 'glm-4-plus');
+
+  assert.equal(resolveModelPricing('gemini-2.5-flash').id, 'gemini-flash');
+  assert.equal(resolveModelPricing('flash').id, 'gemini-flash');
+  assert.equal(resolveModelPricing('carbon').id, 'gemini-flash');
+  assert.equal(resolveModelPricing('gpt-4o-mini').id, 'gpt-5-mini');
+  assert.equal(resolveModelPricing('o4-mini').id, 'gpt-5-mini');
+  assert.equal(resolveModelPricing('o3-pro').id, 'gpt-6-flagship');
+  assert.equal(resolveModelPricing('claude-sonnet-5').id, 'claude-sonnet-5');
+});
+
+test('H1: 旧存档升级时自动按修正后的 DeepSeek 单价重算总费用与平台费用', () => {
+  const state = createInitialState(1_700_000_000_000);
+  state.tokens = {
+    initialized: true,
+    costMigratedV2: true,
+    todayCostReconciledV2: true,
+    dshParserFixedV31: true,
+    totalInput: 100_000_000,
+    totalOutput: 10_000_000,
+    totalCache: 200_000_000,
+    totalCostUsd: 1101.9,
+    todayCostUsd: 1101.9,
+    modelBreakdown: {
+      'deepseek-flash': {
+        platform: 'dsh',
+        turns: 120,
+        input: 80_000_000,
+        output: 8_000_000,
+        cache: 150_000_000,
+        costUsd: 1066.2,
+      },
+      'dsh-model': {
+        platform: 'dsh',
+        turns: 30,
+        input: 20_000_000,
+        output: 2_000_000,
+        cache: 50_000_000,
+        costUsd: 35.7,
+      },
+    },
+    platformBreakdown: {
+      dsh: {
+        turns: 150,
+        input: 100_000_000,
+        output: 10_000_000,
+        cache: 200_000_000,
+        costUsd: 1101.9,
+      },
+    },
+    recentFeed: [
+      { model: 'deepseek-flash', inTok: 1_000_000, outTok: 1_000_000, cacheTok: 0, costUsd: 4.5 },
+    ],
+  };
+
+  const tk = ensureTokenState(state);
+  assert.equal(tk.costMigratedV3, true);
+  // DeepSeek-V3/V4/Flash rate: 0.27/1M in + 0.014/1M cache + 1.10/1M out
+  // Total = 100*0.27 + 200*0.014 + 10*1.10 = 27 + 2.8 + 11 = 40.8 USD
+  assert.equal(Number(tk.totalCostUsd.toFixed(2)), 40.8);
+  assert.equal(Number(tk.platformBreakdown.dsh.costUsd.toFixed(2)), 40.8);
+  assert.equal(tk.modelBreakdown['deepseek-flash'].pricingId, 'deepseek-v3');
+  assert.equal(tk.modelBreakdown['dsh-model'].pricingId, 'deepseek-v3');
+  assert.equal(Number(tk.recentFeed[0].costUsd.toFixed(2)), 1.37);
+});
+
+test('M2: Codex 专用解析器跟踪 turn_context.model，并防旧格式心跳重复与新旧双事件双算', () => {
+  // 1. Old Codex rollout format: turn_context + duplicate event_msg/token_count heartbeats
+  const oldLines = [
+    JSON.stringify({ type: 'session_meta', payload: { id: 'sess-old-1' } }),
+    JSON.stringify({ type: 'turn_context', payload: { model: 'deepseek-v4-flash' } }),
+    JSON.stringify({
+      type: 'event_msg',
+      timestamp: '2026-12-30T10:00:01Z',
+      payload: {
+        type: 'token_count',
+        info: {
+          last_token_usage: { input_tokens: 1000, cached_input_tokens: 600, output_tokens: 200, reasoning_output_tokens: 80 },
+          total_token_usage: { input_tokens: 1000, cached_input_tokens: 600, output_tokens: 200, reasoning_output_tokens: 80 },
+        },
+      },
+    }),
+    // Duplicate heartbeat with identical total_token_usage — must NOT double-count!
+    JSON.stringify({
+      type: 'event_msg',
+      timestamp: '2026-12-30T10:00:02Z',
+      payload: {
+        type: 'token_count',
+        info: {
+          last_token_usage: { input_tokens: 1000, cached_input_tokens: 600, output_tokens: 200, reasoning_output_tokens: 80 },
+          total_token_usage: { input_tokens: 1000, cached_input_tokens: 600, output_tokens: 200, reasoning_output_tokens: 80 },
+        },
+      },
+    }),
+  ];
+  const r1 = parseCodexJsonlLines(oldLines, null, 'gpt-5', '2026-12-30T10:00:02Z', 'rollout1');
+  assert.equal(r1.records.length, 1);
+  assert.equal(r1.records[0].model, 'deepseek-v4-flash');
+  assert.deepEqual(
+    { inTok: r1.records[0].inTok, outTok: r1.records[0].outTok, cacheTok: r1.records[0].cacheTok },
+    { inTok: 400, outTok: 200, cacheTok: 600 }
+  );
+
+  // Incremental second turn preserves lastModel across reads even before a new turn_context
+  const nextTurn = [
+    JSON.stringify({
+      type: 'event_msg',
+      timestamp: '2026-12-30T10:00:10Z',
+      payload: {
+        type: 'token_count',
+        info: {
+          last_token_usage: { input_tokens: 500, cached_input_tokens: 100, output_tokens: 150 },
+          total_token_usage: { input_tokens: 1500, cached_input_tokens: 700, output_tokens: 350 },
+        },
+      },
+    }),
+  ];
+  const r2 = parseCodexJsonlLines(nextTurn, r1.nextState, 'gpt-5', '2026-12-30T10:00:10Z', 'rollout1');
+  assert.equal(r2.records.length, 1);
+  assert.equal(r2.records[0].model, 'deepseek-v4-flash');
+  assert.deepEqual(
+    { inTok: r2.records[0].inTok, outTok: r2.records[0].outTok, cacheTok: r2.records[0].cacheTok },
+    { inTok: 400, outTok: 150, cacheTok: 100 }
+  );
+
+  // 2. New Codex rollout format emitting BOTH token_usage_record and event_msg/token_count for one turn
+  const dualLines = [
+    JSON.stringify({ type: 'turn_context', payload: { model: 'deepseek-v4-flash' } }),
+    JSON.stringify({
+      type: 'token_usage_record',
+      timestamp: '2026-12-30T10:05:00Z',
+      payload: {
+        usage: { input_tokens: 2000, cached_input_tokens: 1200, output_tokens: 300 },
+      },
+    }),
+    JSON.stringify({
+      type: 'event_msg',
+      timestamp: '2026-12-30T10:05:01Z',
+      payload: {
+        type: 'token_count',
+        info: {
+          last_token_usage: { input_tokens: 2000, cached_input_tokens: 1200, output_tokens: 300 },
+          total_token_usage: { input_tokens: 2000, cached_input_tokens: 1200, output_tokens: 300 },
+        },
+      },
+    }),
+  ];
+  const rDual = parseCodexJsonlLines(dualLines, null, 'gpt-5', '2026-12-30T10:05:01Z', 'rollout2');
+  assert.equal(rDual.records.length, 1, 'Dual token_usage_record + token_count must not double-count');
+  assert.equal(rDual.records[0].model, 'deepseek-v4-flash');
+  assert.deepEqual(
+    { inTok: rDual.records[0].inTok, outTok: rDual.records[0].outTok, cacheTok: rDual.records[0].cacheTok },
+    { inTok: 800, outTok: 300, cacheTok: 1200 }
+  );
 });
