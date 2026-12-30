@@ -68,7 +68,7 @@ git switch main && git pull --ff-only
 - 禁止非快进推送（force push）；
 - 合并前必须有 Pull Request；
 - 必须解决所有 review conversation；
-- 合并前必须通过以下四项状态检查，且要求分支与目标分支保持最新：
+- 合并前必须通过以下四项状态检查（GitHub 会在 PR 的合并结果上运行 CI）：
   - `branch-policy`
   - `privacy-scan`
   - `verify`
@@ -76,7 +76,9 @@ git switch main && git pull --ff-only
 
 分支保护对仓库管理员同样生效。`branch-policy` 负责校验 PR 的合并方向；规则集负责在服务端阻止直推。
 
-不接入 Copilot 自动代码评审。CI 中的四项检查都是确定性的工程门禁，不依赖 Copilot review；人工评审可按需要自行添加。
+规则集不启用“要求分支与目标分支保持最新”的严格模式：`dev -> main` 使用 squash 合并后，`dev` 不必为了避免误报而回灌 `main` 的提交；若有冲突，开发者在自己分支解决即可。四项必需检查仍然必须在 PR 合并结果上通过。
+
+仓库不配置 Copilot 评审规则，也不把 Copilot 设为必需检查。CI 中的四项检查都是确定性的工程门禁；人工评审可按需要自行添加。若 GitHub 账号级别开启了“自动评审本人创建的 PR”，该行为属于个人 Copilot 设置，不是本仓库 CI 或分支保护的一部分。
 
 ## 3. 本地 CI：提交前必须通过
 
@@ -169,7 +171,7 @@ git switch main && git pull --ff-only
 | `privacy-scan` 失败 | 按报告位置移除或脱敏；不要加入“永久忽略真实密钥”的后门 |
 | `构建产物不一致` | 运行 `npm run build`，把 `dist/` 的变化与源码一起提交 |
 | `dependency-audit` 失败 | 升级有漏洞的依赖并更新锁文件；不要用降低审计阈值来绕过 |
-| 合并按钮被规则集阻止 | 确认 PR 目标正确、检查全绿、分支已更新、对话已解决；不要请求管理员绕过 |
+| 合并按钮被规则集阻止 | 确认 PR 目标正确、检查全绿、无合并冲突、对话已解决；不要请求管理员绕过 |
 
 ## 7. 给自动化编码代理的补充要求
 
