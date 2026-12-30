@@ -1,0 +1,15 @@
+# DSH plugin bundle for Token Farm.
+# The runtime lives in the neutral install directory ~/.token-farm/app.
+- insert:
+    - id: mcp-server-token-farm
+      name: '@deepseek-ai/dsh-mcp-manager/server'
+      config:
+        serverName: token-farm
+        transport: stdio
+        command: node
+        args:
+          - !!js '((process.env.TOKEN_FARM_APP_ENTRY || ((process.env.USERPROFILE || process.env.HOME || "") + "/.token-farm/app/dist/token-farm.mjs")).replace(/\\/g, "/"))'
+          - "--mcp"
+          - "--serve-ui"
+    - id: token-farm-ui
+      name: dsh-token-farm

@@ -10,7 +10,7 @@
     "build:release": "node scripts/build-all.mjs",
     "start": "node dist/token-farm.mjs",
     "mcp": "node dist/token-farm.mjs --mcp",
-    "test": "node --test tests/core.test.mjs tests/ci-scripts.test.mjs",
+    "test": "node --test tests/core.test.mjs tests/ci-scripts.test.mjs tests/runtime.test.mjs",
     "ci:privacy": "node scripts/ci/privacy-scan.mjs",
     "ci:verify": "node scripts/ci/verify.mjs",
     "ci:local": "node scripts/ci/local.mjs",
