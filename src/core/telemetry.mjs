@@ -342,6 +342,11 @@ function discoverAllSources(dataDir, customWatchers = []) {
   const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
   const sources = [];
 
+  // Tests and fixture runners can isolate themselves from live host logs.
+  if (process.env.TOKEN_FARM_DISABLE_HOST_LOGS === '1') {
+    return { sources: [], inboxFile: path.join(dataDir, 'inbox.jsonl') };
+  }
+
   // 1. DeepSeek Harness (dsh)
   const dshRoots = discoverDshRoots();
   const dshProjFiles = [];

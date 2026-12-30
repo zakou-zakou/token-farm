@@ -32,12 +32,14 @@ function parseArgs(argv) {
   const opts = {
     mcp: false,
     noOpen: false,
+    serveUi: false,
     port: Number(process.env.TOKEN_FARM_PORT || process.env.PORT || 3846),
     dataDir: '',
   };
   for (const arg of argv) {
     if (arg === '--mcp' || arg === '--mcp-app') opts.mcp = true;
     else if (arg === '--no-open') opts.noOpen = true;
+    else if (arg === '--serve-ui') opts.serveUi = true;
     else if (arg.startsWith('--port=')) opts.port = Number(arg.slice('--port='.length)) || 3846;
     else if (arg.startsWith('--data_dir=')) opts.dataDir = arg.slice('--data_dir='.length).trim();
   }
@@ -457,6 +459,12 @@ async function runUnifiedMcpMode(store, opts) {
       actionTool.disable();
     }
   };
+
+  // Native plugin hosts such as DSH can embed the local web UI in their own panel.
+  // Start the same-process HTTP bridge up front so the iframe is ready before any tool call.
+  if (opts.serveUi) {
+    await ensureWeb();
+  }
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
