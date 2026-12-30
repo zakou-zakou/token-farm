@@ -1,0 +1,1596 @@
+import {
+  App,
+  applyDocumentTheme,
+  applyHostStyleVariables,
+  applyHostFonts,
+} from '@modelcontextprotocol/ext-apps';
+import { uiIcon, cropSvg, fishSvg, fishInnerGroup, eventSvg, decorSvg } from './art.mjs';
+
+const app = new App({ name: 'Token Farm', version: '2.1.0' }, {});
+const isStandaloneHttp = Boolean(window.__TOKEN_FARM_HTTP__ || window.parent === window);
+
+const uiState = {
+  snap: null,
+  tab: 'farm', // 'farm' | 'pond' | 'market' | 'mastery'
+  selectedCrop: 'bokchoy',
+  selectedFish: 'shrimp',
+  showWaterShop: false,
+  bossMode: false,
+  theme: 'light',
+  busy: false,
+  toast: null,
+  toastTimer: null,
+  reelActive: false,
+  reelPos: 0.1,
+  reelDir: 1,
+  reelRaf: null,
+  editingPriceId: null,
+  extForm: {
+    platform: 'deepseek',
+    model: 'deepseek-r1',
+    inputTokens: '12000',
+    outputTokens: '3500',
+    cacheTokens: '0',
+  },
+  watcherForm: {
+    name: '',
+    path: '',
+    defaultModel: 'deepseek-r1',
+  },
+  relayPlatform: 'dsh',
+  relayModel: 'deepseek-r1',
+};
+
+function esc(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtNum(n) {
+  const num = Number(n) || 0;
+  if (num >= 1_000_000_000) return `${(num / 1_000_000_000).toFixed(2)}B`;
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(2)}M`;
+  if (num >= 10_000) return `${(num / 1000).toFixed(1)}k`;
+  return num.toLocaleString('en-US');
+}
+
+function fmtUsd(n) {
+  const v = Number(n) || 0;
+  if (v === 0) return '$0.00';
+  if (v < 0.01) return `$${v.toFixed(4)}`;
+  return `$${v.toFixed(2)}`;
+}
+
+function fmtRate(n) {
+  const v = Number(n) || 0;
+  if (v < 0.1 && v > 0) return `$${v.toFixed(3)}`;
+  return `$${v.toFixed(2)}`;
+}
+
+function fmtSec(sec) {
+  const s = Math.max(0, Math.ceil(Number(sec) || 0));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return r > 0 ? `${m}m${String(r).padStart(2, '0')}s` : `${m}m`;
+}
+
+function showToast(text, ok = true) {
+  uiState.toast = { text, ok, at: Date.now() };
+  if (uiState.toastTimer) clearTimeout(uiState.toastTimer);
+  uiState.toastTimer = setTimeout(() => {
+    uiState.toast = null;
+    if (!uiState.reelActive && !isInputFocused()) render();
+  }, 4400);
+}
+
+function isInputFocused() {
+  const el = document.activeElement;
+  return Boolean(el && ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName));
+}
+
+function applySnapshot(snap, initialTab = null) {
+  if (!snap || typeof snap !== 'object') return;
+  uiState.snap = snap;
+  if (initialTab && ['farm', 'pond', 'market', 'mastery'].includes(initialTab)) {
+    uiState.tab = initialTab;
+  }
+  if (snap.lastToast && snap.lastToast.text) {
+    showToast(snap.lastToast.text, snap.lastToast.ok !== false);
+  }
+  if (!uiState.reelActive && !isInputFocused()) render();
+}
+
+async function callServer(toolName, args = {}) {
+  if (uiState.busy) return null;
+  uiState.busy = true;
+  try {
+    if (isStandaloneHttp) {
+      const url = toolName === 'app_action' ? '/api/action' : '/api/sync';
+      const resp = await fetch(url, {
+        method: toolName === 'app_action' ? 'POST' : 'GET',
+        headers: toolName === 'app_action' ? { 'Content-Type': 'application/json' } : undefined,
+        body: toolName === 'app_action' ? JSON.stringify(args) : undefined,
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      const snap = data?.structuredContent || data;
+      applySnapshot(snap);
+      return snap;
+    }
+    const res = await app.callServerTool({ name: toolName, arguments: args });
+    if (res?.structuredContent) {
+      applySnapshot(res.structuredContent);
+      return res.structuredContent;
+    }
+    return null;
+  } catch (err) {
+    showToast(`同步失败：${err?.message || '请稍后再试'}`, false);
+    if (!uiState.reelActive && !isInputFocused()) render();
+    return null;
+  } finally {
+    uiState.busy = false;
+  }
+}
+
+async function doAction(action, payload = {}) {
+  return callServer('app_action', { action, payload });
+}
+
+async function syncNow(silent = false) {
+  if (uiState.busy || uiState.reelActive || (silent && isInputFocused())) return;
+  const beforeEnergy = uiState.snap?.resources?.tokenEnergy ?? 0;
+  const snap = await callServer('app_sync_state', {});
+  if (!silent && snap) {
+    const diff = (snap.resources?.tokenEnergy ?? 0) - beforeEnergy;
+    const thinkMsg = snap.thinking?.active ? '，检测到工作 AI 思考中（1.50x 加速）' : '';
+    if (diff > 0) {
+      showToast(`多平台 Token 同步完成，新增 +${diff} 能量${thinkMsg}`, true);
+    } else {
+      showToast(`已同步最新 AIGC 用量记录${thinkMsg}`, true);
+    }
+    render();
+  }
+}
+
+function getPlotVisual(plot, cropMap) {
+  if (!plot.cropId) {
+    return {
+      stage: 'empty',
+      label: '空田 · 点击播种',
+      sub: plot.lastCropId ? `上季：${cropMap[plot.lastCropId]?.name || ''}` : '肥沃待播',
+      animCls: '',
+    };
+  }
+  const crop = cropMap[plot.cropId];
+  const pct = plot.pct || 0;
+  if (plot.ready) {
+    return {
+      stage: 'mature',
+      label: `${crop.name} · 可收获`,
+      sub: '点击立即收割',
+      animCls: 'ready-bounce',
+    };
+  }
+  if (pct < 25) {
+    return {
+      stage: 'seed',
+      label: `${crop.name} · 萌芽`,
+      sub: `${pct}% · 剩 ${fmtSec(plot.growNeedSec - plot.progressSec)}`,
+      animCls: '',
+    };
+  }
+  if (pct < 65) {
+    return {
+      stage: 'sprout',
+      label: `${crop.name} · 抽叶`,
+      sub: `${pct}% · 剩 ${fmtSec(plot.growNeedSec - plot.progressSec)}`,
+      animCls: 'sway',
+    };
+  }
+  return {
+    stage: 'growing',
+    label: `${crop.name} · 挂果`,
+    sub: `${pct}% · 剩 ${fmtSec(plot.growNeedSec - plot.progressSec)}`,
+    animCls: 'sway',
+  };
+}
+
+function renderBossMode(snap) {
+  const tk = snap.tokens;
+  const models = tk.modelBreakdown || [];
+  const recent = (tk.recentFeed || []).slice(0, 10);
+  return `
+    <div class="boss-screen">
+      <div class="boss-header">
+        <div>
+          <strong>AIGC_MULTI_PROVIDER_TELEMETRY v2.0</strong>
+          &nbsp;|&nbsp; THINKING: <span style="color:var(--think)">${snap.thinking.active ? 'ACTIVE_INFERENCE' : 'IDLE'}</span>
+          &nbsp;|&nbsp; DATE: ${esc(tk.todayDate)}
+        </div>
+        <button class="icon-btn" data-act="toggle_boss">[ESC] Resume Panel</button>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi-box"><div class="kpi-label">TOTAL_TOKENS_ALL</div><div class="kpi-val">${fmtNum(tk.totalTokensAll)}</div></div>
+        <div class="kpi-box"><div class="kpi-label">EST_TOTAL_COST_USD</div><div class="kpi-val">${fmtUsd(tk.totalCostUsd)}</div></div>
+        <div class="kpi-box"><div class="kpi-label">TODAY_TOKENS</div><div class="kpi-val">${fmtNum(tk.todayTokensAll)}</div></div>
+        <div class="kpi-box"><div class="kpi-label">TODAY_COST_USD</div><div class="kpi-val">${fmtUsd(tk.todayCostUsd)}</div></div>
+      </div>
+      <div style="margin-bottom:6px;font-weight:700;font-size:11.5px;color:var(--text-muted)">MODEL_BILLING_BREAKDOWN ($/1M TOKENS)</div>
+      <div class="data-table-wrap" style="margin-bottom:12px;">
+        <table class="data-table">
+          <thead>
+            <tr><th>Model</th><th>Calls</th><th>Total Tokens</th><th>Rate In/Cache/Out (1M)</th><th>Est. USD</th></tr>
+          </thead>
+          <tbody>
+            ${models.length ? models.map((m) => `
+              <tr>
+                <td>${esc(m.model)}</td>
+                <td class="num">${m.turns}</td>
+                <td class="num">${fmtNum(m.totalTokens)}</td>
+                <td class="num">${fmtRate(m.inputPer1M)} / ${fmtRate(m.cachePer1M)} / ${fmtRate(m.outputPer1M)}</td>
+                <td class="num">${fmtUsd(m.costUsd)}</td>
+              </tr>
+            `).join('') : '<tr><td colspan="5">No records indexed.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+      <div style="margin-bottom:6px;font-weight:700;font-size:11.5px;color:var(--text-muted)">RECENT_INVOCATION_STREAM</div>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Timestamp</th><th>Platform</th><th>Model</th><th>In / Out / Cache</th><th>USD</th></tr></thead>
+          <tbody>
+            ${recent.length ? recent.map((r) => `
+              <tr>
+                <td class="num">${esc(String(r.at || '').replace('T', ' ').slice(0, 19))}</td>
+                <td>${esc(r.platform || 'antigravity')}</td>
+                <td>${esc(r.model)}</td>
+                <td class="num">${fmtNum(r.inTok)} / ${fmtNum(r.outTok)} / ${fmtNum(r.cacheTok)}</td>
+                <td class="num">${fmtUsd(r.costUsd || 0)}</td>
+              </tr>
+            `).join('') : '<tr><td colspan="5">Listening...</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderWaterDrawer(snap) {
+  const res = snap.resources;
+  return `
+    <div class="drawer">
+      <div class="drawer-title">
+        <span>${uiIcon('drop', 14)} 灵泉买水与蓄水设施（当前 ${res.water}/${res.tankCap} · ${esc(res.tankLabel)}）</span>
+        <button class="btn btn-xs" data-act="toggle_water_shop">收起</button>
+      </div>
+      <div class="shop-grid">
+        ${snap.waterPacks.map((p) => `
+          <div class="shop-card">
+            <div>
+              <div class="shop-card-name">${uiIcon(p.rainAll ? 'rain' : 'drop', 15)} ${esc(p.name)}</div>
+              <div class="shop-card-desc">${esc(p.desc)}</div>
+            </div>
+            <button class="btn btn-xs token-btn" data-act="buy_water" data-pack="${esc(p.id)}" ${res.tokenEnergy < p.costTokens ? 'disabled' : ''}>
+              ${uiIcon('bolt', 12)} ${p.costTokens} 能量购入 (+${p.water} 水)
+            </button>
+          </div>
+        `).join('')}
+        <div class="shop-card">
+          <div>
+            <div class="shop-card-name">${uiIcon('well', 15)} ${esc(snap.coinWaterPack.name)}</div>
+            <div class="shop-card-desc">${esc(snap.coinWaterPack.desc)}</div>
+          </div>
+          <button class="btn btn-xs gold-btn" data-act="buy_water" data-pack="coin_bucket" ${res.coins < snap.coinWaterPack.costCoins || res.water >= res.tankCap ? 'disabled' : ''}>
+            ${uiIcon('coin', 12)} ${snap.coinWaterPack.costCoins} 币挑水 (+${snap.coinWaterPack.water} 水)
+          </button>
+        </div>
+        ${res.nextTank ? `
+          <div class="shop-card">
+            <div>
+              <div class="shop-card-name">${uiIcon('plus', 14)} 升级：${esc(res.nextTank.label)}</div>
+              <div class="shop-card-desc">蓄水上限提升至 ${res.nextTank.cap}，并附赠 8 水</div>
+            </div>
+            <button class="btn btn-xs token-btn" data-act="upgrade_tank" ${res.tokenEnergy < res.nextTank.costTokens ? 'disabled' : ''}>
+              ${uiIcon('bolt', 12)} ${res.nextTank.costTokens} 能量升级
+            </button>
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function renderFarmTab(snap) {
+  const cropMap = Object.fromEntries(snap.crops.map((c) => [c.id, c]));
+  const h = snap.harmony;
+  const res = snap.resources;
+  const readyCount = snap.plots.filter((p) => p.ready).length;
+  const dryCount = snap.plots.filter((p) => p.unlocked && p.moisture < 75).length;
+  const ownedDecors = snap.decorations.filter((d) => d.owned);
+  const thinkingOn = Boolean(snap.thinking?.active);
+
+  return `
+    <div class="harmony-bar">
+      <div class="harmony-card ${h.plotAuraActive ? 'active' : ''}">
+        <div class="harmony-head">
+          <span>${uiIcon('land', 13)} 田地均衡度 <span class="num">${h.plotBalancePct}%</span></span>
+          <span class="harmony-badge ${h.plotAuraActive ? '' : 'dim'}">${h.plotAuraActive ? '共振 +12%XP' : `最低 Lv.${h.minPlotLv}`}</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" style="width:${h.plotBalancePct}%"></div></div>
+      </div>
+      <div class="harmony-card ${h.speciesAuraActive ? 'active' : ''}">
+        <div class="harmony-head">
+          <span>${uiIcon('leaf', 13)} 百草渔均衡 <span class="num">${h.speciesBalancePct}%</span></span>
+          <span class="harmony-badge ${h.speciesAuraActive ? '' : 'dim'}">${h.speciesAuraActive ? '丰茂 +8%币' : `均 Lv.${h.avgSeedLv}`}</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill gold" style="width:${h.speciesBalancePct}%"></div></div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <button class="btn water-btn" data-act="toggle_water_shop">${uiIcon('drop', 14)} 买水 (${res.water}/${res.tankCap})</button>
+      <button class="btn" data-act="water_all" ${dryCount === 0 || res.water <= 0 ? 'disabled' : ''}>${uiIcon('drop', 14)} 一键浇水${dryCount > 0 ? ` (${dryCount})` : ''}</button>
+      <button class="btn ${readyCount > 0 ? 'primary' : ''}" data-act="harvest_all" ${readyCount === 0 ? 'disabled' : ''}>${uiIcon('basket', 14)} 一键收获${readyCount > 0 ? ` (${readyCount})` : ''}</button>
+      <button class="btn" data-act="pump_well" data-well-btn="1" ${res.wellCooldownLeft > 0 || res.water >= res.tankCap ? 'disabled' : ''}>
+        ${uiIcon('well', 14)} 打井${res.wellCooldownLeft > 0 ? ` (${res.wellCooldownLeft}s)` : ' +2水'}
+      </button>
+      ${snap.nextPlotCost ? `
+        <button class="btn token-btn" data-act="buy_plot" ${res.tokenEnergy < snap.nextPlotCost ? 'disabled' : ''}>
+          ${uiIcon('land', 14)} 开垦第 ${snap.nextPlotId} 块地 (${snap.nextPlotCost} 能量)
+        </button>
+      ` : ''}
+    </div>
+
+    ${uiState.showWaterShop ? renderWaterDrawer(snap) : ''}
+
+    <div class="picker-section">
+      <div class="picker-header">
+        <span>${uiIcon('leaf', 13)} 选择种子（点空田一键播种；无库存自动扣农庄币）</span>
+        <span>全品种净利均等 ~4.5 币/分 · 轮作 +25% XP</span>
+      </div>
+      <div class="picker-strip">
+        ${snap.crops.map((c) => `
+          <button class="seed-chip ${uiState.selectedCrop === c.id ? 'selected' : ''} ${c.isLagging ? 'lagging' : ''}"
+                  data-act="select_crop" data-id="${esc(c.id)}" title="${esc(c.synergyText)}">
+            ${cropSvg(c.id, 'mature', false, 30)}
+            <div class="seed-chip-info">
+              <div class="seed-chip-top">
+                <span>${esc(c.name)}</span>
+                <span style="font-size:10px;color:var(--text-muted)">Lv.${c.level}</span>
+              </div>
+              <div class="seed-chip-meta num">
+                <span>${fmtSec(c.growSec)}</span>
+                <span>${c.seedsOwned > 0 ? `包 x${c.seedsOwned}` : `${c.seedCost}币`}</span>
+              </div>
+            </div>
+          </button>
+        `).join('')}
+      </div>
+    </div>
+
+    ${ownedDecors.length ? `
+      <div class="decor-strip">
+        ${ownedDecors.map((d) => `<span class="decor-badge" title="${esc(d.desc)}">${decorSvg(d.id, 16)} ${esc(d.name)}</span>`).join('')}
+      </div>
+    ` : ''}
+
+    <div class="farm-grid">
+      ${snap.plots.map((p) => {
+        if (!p.unlocked) {
+          const isNext = p.id === snap.nextPlotId;
+          return `
+            <div class="plot-card locked">
+              <div style="color:var(--text-faint)">${uiIcon(isNext ? 'land' : 'lock', 24)}</div>
+              <div style="font-weight:700;font-size:12px;">第 ${p.id} 块待垦地</div>
+              ${isNext ? `
+                <button class="btn btn-xs token-btn" data-act="buy_plot" ${res.tokenEnergy < p.unlockCost ? 'disabled' : ''}>
+                  ${uiIcon('bolt', 12)} ${p.unlockCost} 能量开垦
+                </button>
+              ` : `<div style="font-size:10.5px;color:var(--text-faint);">需先开垦前一块</div>`}
+            </div>
+          `;
+        }
+
+        const vis = getPlotVisual(p, cropMap);
+        const xpPct = p.xpReq > 0 ? Math.min(100, Math.round((p.xp / p.xpReq) * 100)) : 100;
+        const dry = p.moisture < 25;
+        const evLabel = p.event ? (p.event.type === 'ladybug' ? '捉瓢虫' : p.event.type === 'weed' ? '拔杂草' : '收晨露') : '';
+        const stageClickAction = p.ready ? 'harvest_plot' : !p.cropId ? 'plant' : 'water_plot';
+        const isGrowingBoost = thinkingOn && p.cropId && !p.ready;
+
+        return `
+          <div class="plot-card unlocked ${p.ready ? 'ready' : ''} ${isGrowingBoost ? 'thinking-glow' : ''}">
+            <div class="plot-head">
+              <span>#${p.id} ${p.soilFreshness < 100 ? `<span style="color:var(--coral)">地力 ${p.soilFreshness}%</span>` : '肥土'}</span>
+              <span class="lv-pill ${p.isLagging ? 'lag' : ''}" title="加速+${p.speedBonusPct}% · 精品+${p.qualityBonusPct}%">
+                Lv.${p.level}${p.isLagging ? ' 扶持' : ''}
+              </span>
+            </div>
+
+            <div class="soil-stage ${dry ? 'dry' : ''} ${!p.cropId ? 'empty' : ''}"
+                 data-act="${stageClickAction}" data-plot="${p.id}">
+              ${p.event ? `<button class="event-bubble" data-act="clear_event" data-plot="${p.id}">${eventSvg(p.event.type, 15)} ${evLabel}</button>` : ''}
+              <div class="crop-art-wrap ${vis.animCls}">
+                ${cropSvg(p.cropId || 'bokchoy', vis.stage, p.ready, 50)}
+              </div>
+              <div class="stage-label">${esc(vis.label)}</div>
+              <div class="stage-sub num" data-plot-sub="${p.id}">${esc(vis.sub)}${isGrowingBoost ? ' · 1.5x' : ''}</div>
+            </div>
+
+            <div class="plot-foot">
+              <div class="moisture-row num">
+                <span>${uiIcon('drop', 11)} ${Math.round(p.moisture)}%</span>
+                <div class="progress-track" style="flex:1"><div class="progress-fill water" style="width:${Math.round(p.moisture)}%"></div></div>
+                <span>XP ${p.level >= 10 ? 'MAX' : `${xpPct}%`}</span>
+              </div>
+              <div class="plot-actions">
+                <button class="btn-xs" data-act="water_plot" data-plot="${p.id}" ${p.moisture >= 95 || res.water <= 0 ? 'disabled' : ''}>${uiIcon('drop', 11)} 浇水</button>
+                ${res.pondWater > 0 ? `<button class="btn-xs" data-act="water_plot" data-plot="${p.id}" data-pond="1" ${p.moisture >= 95 ? 'disabled' : ''} title="富氧塘水：补湿 + 7 地块经验">${uiIcon('bubble', 11)} 肥田</button>` : ''}
+                ${p.level < 10 ? `<button class="btn-xs" data-act="tend_plot" data-plot="${p.id}" ${p.tendCooldownLeft > 0 || res.coins < 18 ? 'disabled' : ''} title="18 币松土：恢复地力 + 16 地块经验">${uiIcon('shovel', 11)} ${p.tendCooldownLeft > 0 ? `${p.tendCooldownLeft}s` : '松土'}</button>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function renderPondSvg(snap) {
+  const activeFish = snap.pond.slots.filter((s) => s.unlocked && s.fishId);
+  const hasBridge = snap.decorations.some((d) => d.id === 'bridge' && d.owned);
+  const hasLantern = snap.decorations.some((d) => d.id === 'lantern' && d.owned);
+  const hasKoinobori = snap.decorations.some((d) => d.id === 'koinobori' && d.owned);
+  const rip = snap.pond.wildRipple;
+  const thinkingOn = Boolean(snap.thinking?.active);
+
+  const lanes = [62, 98, 134, 78, 118, 152];
+  const fishSprites = activeFish.map((slot, idx) => {
+    const y = lanes[idx % lanes.length];
+    const baseDur = 9.5 + (idx % 3) * 3.2;
+    const dur = thinkingOn ? (baseDur * 0.72).toFixed(1) : baseDur.toFixed(1);
+    const x1 = 68 + (idx * 60) % 165;
+    const x2 = 505 - (idx * 42) % 140;
+    return `
+      <g>
+        <animateTransform attributeName="transform" type="translate"
+          values="${x1} ${y}; ${x2} ${y - 6}; ${x1} ${y}" dur="${dur}s" repeatCount="indefinite" />
+        <ellipse cx="0" cy="14" rx="16" ry="4.5" fill="rgba(0,0,0,0.18)" />
+        ${fishInnerGroup(slot.fishId)}
+        ${slot.ready ? '<circle cx="0" cy="0" r="20" fill="none" stroke="#f5cb5c" stroke-width="1.5" stroke-dasharray="3 3"/>' : ''}
+      </g>
+    `;
+  }).join('');
+
+  return `
+    <svg class="pond-svg" viewBox="0 0 600 205" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <radialGradient id="pondWaterGlow" cx="50%" cy="32%" r="68%">
+          <stop offset="0%" stop-color="rgba(162,240,248,0.28)" />
+          <stop offset="100%" stop-color="rgba(10,48,64,0.18)" />
+        </radialGradient>
+      </defs>
+      <rect width="600" height="205" fill="url(#pondWaterGlow)" />
+      <!-- Submerged riverbed pebbles -->
+      <g opacity="0.22" fill="#0c2d38">
+        <ellipse cx="110" cy="182" rx="22" ry="7"/><ellipse cx="145" cy="188" rx="14" ry="5"/>
+        <ellipse cx="468" cy="184" rx="26" ry="8"/><ellipse cx="320" cy="190" rx="18" ry="5"/>
+      </g>
+      <!-- Ambient ripples -->
+      <ellipse cx="145" cy="84" rx="52" ry="13" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1.4">
+        <animate attributeName="rx" values="26;66;26" dur="6s" repeatCount="indefinite" />
+        <animate attributeName="opacity" values="0.34;0.05;0.34" dur="6s" repeatCount="indefinite" />
+      </ellipse>
+      <ellipse cx="450" cy="142" rx="46" ry="12" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1.4">
+        <animate attributeName="rx" values="22;58;22" dur="7.5s" repeatCount="indefinite" />
+        <animate attributeName="opacity" values="0.3;0.05;0.3" dur="7.5s" repeatCount="indefinite" />
+      </ellipse>
+      <!-- Custom vector lily pads & lotus blossom -->
+      <g opacity="0.9">
+        <circle cx="84" cy="52" r="22" fill="#3f9460" />
+        <path d="M84 52 L106 46 L101 60 Z" fill="var(--pond-top)" />
+        <circle cx="516" cy="68" r="24" fill="#368555" />
+        <path d="M516 68 L493 60 L496 76 Z" fill="var(--pond-top)" />
+        <path d="M516 62 C508 58 506 49 512 46 C514 50 515 56 516 62Z" fill="#e07eb0"/>
+        <path d="M516 62 C524 58 526 49 520 46 C518 50 517 56 516 62Z" fill="#e07eb0"/>
+        <path d="M516 62 C510 54 512 44 516 41 C520 44 522 54 516 62Z" fill="#f7b8d8"/>
+      </g>
+      ${hasBridge ? `
+        <g opacity="0.88">
+          <path d="M185 26 Q300 0 415 26" stroke="#b57d47" stroke-width="11" fill="none" stroke-linecap="round"/>
+          <path d="M185 26 Q300 0 415 26" stroke="#d9a672" stroke-width="2" fill="none" stroke-dasharray="10 8"/>
+        </g>
+      ` : ''}
+      ${hasLantern ? `
+        <g transform="translate(32, 22)">
+          <path d="M0 10L10 3L20 10H0Z" fill="#637066"/>
+          <rect x="3" y="10" width="14" height="11" rx="1.5" fill="#f4ca6c" stroke="#536056" stroke-width="1.4"/>
+          <path d="M2 24H18M6 21V24M14 21V24" stroke="#536056" stroke-width="2"/>
+        </g>
+      ` : ''}
+      ${hasKoinobori ? `
+        <g transform="translate(556, 16)">
+          <path d="M4 0V32" stroke="#d5e5e8" stroke-width="2"/>
+          <path d="M4 4H26L21 9L26 14H4Z" fill="#e65c44"/>
+          <path d="M4 16H22L18 20L22 24H4Z" fill="#52b2db"/>
+        </g>
+      ` : ''}
+      <!-- Rising oxygen bubbles -->
+      <circle cx="240" cy="180" r="3" fill="rgba(255,255,255,0.48)">
+        <animate attributeName="cy" values="188;34" dur="4.8s" repeatCount="indefinite" />
+        <animate attributeName="opacity" values="0.65;0" dur="4.8s" repeatCount="indefinite" />
+      </circle>
+      <circle cx="372" cy="176" r="2.5" fill="rgba(255,255,255,0.42)">
+        <animate attributeName="cy" values="188;42" dur="6.2s" repeatCount="indefinite" />
+        <animate attributeName="opacity" values="0.55;0" dur="6.2s" repeatCount="indefinite" />
+      </circle>
+      ${fishSprites}
+      ${rip ? `
+        <g>
+          <circle cx="300" cy="112" r="10" fill="none" stroke="#ffe47a" stroke-width="2.4">
+            <animate attributeName="r" values="8;34" dur="1.35s" repeatCount="indefinite" />
+            <animate attributeName="opacity" values="0.95;0" dur="1.35s" repeatCount="indefinite" />
+          </circle>
+          <circle cx="300" cy="112" r="5" fill="#ffe47a" opacity="0.85"/>
+        </g>
+      ` : ''}
+    </svg>
+  `;
+}
+
+function renderPondTab(snap) {
+  const fishMap = Object.fromEntries(snap.fish.map((f) => [f.id, f]));
+  const res = snap.resources;
+  const rip = snap.pond.wildRipple;
+
+  return `
+    <div class="pond-scene-wrap">
+      ${renderPondSvg(snap)}
+      <div class="pond-hud">
+        <span class="pond-pill">${uiIcon('bubble', 13)} 水体含氧 <span class="num">${snap.pond.oxygen}%</span></span>
+        <span class="pond-pill" data-pond-ripple-label="1">${uiIcon('hook', 13)} ${rip ? '野生鱼冒泡中' : `下一波冒泡 ~${fmtSec(snap.pond.nextRippleInSec)}`}</span>
+      </div>
+      ${rip && !uiState.reelActive ? `
+        <button class="ripple-cta" data-act="start_reel">${uiIcon('hook', 14)} 野生鱼咬钩，点此收竿</button>
+      ` : ''}
+      ${uiState.reelActive && rip ? `
+        <div class="reel-box">
+          <div style="font-weight:700;font-size:13px;">瞄准绿色水花区，按「收竿」或空格键</div>
+          <div class="reel-track">
+            <div class="reel-zone" style="left:${Math.round(rip.zoneStart * 100)}%;width:${Math.round(rip.zoneWidth * 100)}%"></div>
+            <div id="reel-cursor" class="reel-cursor" style="left:${Math.round(uiState.reelPos * 100)}%"></div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn primary" data-act="finish_reel">${uiIcon('hook', 14)} 立刻收竿</button>
+            <button class="btn" data-act="cancel_reel">放手</button>
+          </div>
+        </div>
+      ` : ''}
+    </div>
+
+    <div class="toolbar">
+      <button class="btn water-btn" data-act="refresh_pond" ${res.water < 2 ? 'disabled' : ''}>
+        ${uiIcon('drop', 14)} 换水增氧 (2 水 -> 100%氧 + 2 塘水)
+      </button>
+      <button class="btn" data-act="feed_pond" ${res.bugs <= 0 ? 'disabled' : ''}>
+        ${uiIcon('bug', 14)} 撒虫饵加速 (剩 ${res.bugs} 份)
+      </button>
+      ${snap.pond.nextSlotCost ? `
+        <button class="btn token-btn" data-act="buy_pond_slot" ${res.tokenEnergy < snap.pond.nextSlotCost ? 'disabled' : ''}>
+          ${uiIcon('plus', 13)} 扩建第 ${snap.pond.nextSlotId} 水位 (${snap.pond.nextSlotCost} 能量)
+        </button>
+      ` : ''}
+    </div>
+
+    <div class="picker-section">
+      <div class="picker-header">
+        <span>${uiIcon('fish', 14)} 选择鱼苗（点空水位放流；收获产出富氧塘泥水肥田）</span>
+        <span>全鱼种均产 ~4.5 币/分 · 满级生态特性</span>
+      </div>
+      <div class="picker-strip">
+        ${snap.fish.map((f) => `
+          <button class="seed-chip ${uiState.selectedFish === f.id ? 'selected' : ''} ${f.isLagging ? 'lagging' : ''}"
+                  data-act="select_fish" data-id="${esc(f.id)}" title="${esc(f.aquaponicsNote)}">
+            ${fishSvg(f.id, 32)}
+            <div class="seed-chip-info">
+              <div class="seed-chip-top">
+                <span>${esc(f.name)}</span>
+                <span style="font-size:10px;color:var(--text-muted)">Lv.${f.level}</span>
+              </div>
+              <div class="seed-chip-meta num">
+                <span>${fmtSec(f.growSec)}</span>
+                <span>${f.fryOwned > 0 ? `苗 x${f.fryOwned}` : `${f.fryCost}币`}</span>
+              </div>
+            </div>
+          </button>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="pond-grid">
+      ${snap.pond.slots.map((s) => {
+        if (!s.unlocked) {
+          const isNext = s.id === snap.pond.nextSlotId;
+          return `
+            <div class="pond-slot-card locked">
+              <div style="color:var(--text-faint)">${uiIcon(isNext ? 'fish' : 'lock', 22)}</div>
+              <div style="font-weight:700;">第 ${s.id} 号深水湾</div>
+              ${isNext ? `
+                <button class="btn btn-xs token-btn" data-act="buy_pond_slot" ${res.tokenEnergy < s.unlockCost ? 'disabled' : ''}>
+                  ${uiIcon('bolt', 12)} ${s.unlockCost} 能量扩建
+                </button>
+              ` : `<div style="font-size:10.5px;color:var(--text-faint);">需先扩建上一水位</div>`}
+            </div>
+          `;
+        }
+        const f = s.fishId ? fishMap[s.fishId] : null;
+        return `
+          <div class="pond-slot-card ${s.ready ? 'ready' : ''}">
+            <div class="plot-head">
+              <span>水湾 #${s.id}</span>
+              ${s.fedBoostSec > 0 ? `<span class="harmony-badge">饱食 +25% (${Math.ceil(s.fedBoostSec)}s)</span>` : ''}
+            </div>
+            ${f ? `
+              <div style="display:flex;align-items:center;gap:8px;margin:2px 0;">
+                ${fishSvg(f.id, 42)}
+                <div style="flex:1;min-width:0;">
+                  <div style="font-weight:700;">${esc(f.name)} <span style="font-size:11px;color:var(--text-muted)">Lv.${f.level}</span></div>
+                  <div style="font-size:11px;color:var(--text-muted);" class="num" data-slot-sub="${s.id}">${s.ready ? '肥美可捞' : `${s.pct}% · 剩 ${fmtSec(s.growNeedSec - s.progressSec)}`}</div>
+                </div>
+              </div>
+              <div class="progress-track"><div class="progress-fill ${s.ready ? 'gold' : 'water'}" data-slot-bar="${s.id}" style="width:${s.pct}%"></div></div>
+              ${s.ready ? `<button class="btn btn-xs primary" data-act="harvest_fish" data-slot="${s.id}">${uiIcon('basket', 12)} 起网捞鱼 (+塘水)</button>` : `<div style="font-size:10.5px;color:var(--text-faint);">${esc(f.aquaponicsNote)}</div>`}
+            ` : `
+              <div style="text-align:center;padding:12px 0;color:var(--text-muted);">
+                <button class="btn btn-xs water-btn" data-act="stock_fish" data-slot="${s.id}">
+                  ${uiIcon('plus', 12)} 放流 ${esc(fishMap[uiState.selectedFish]?.name || '')}
+                </button>
+              </div>
+            `}
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function renderMarketTab(snap) {
+  const cropMap = Object.fromEntries(snap.crops.map((c) => [c.id, c]));
+  const fishMap = Object.fromEntries(snap.fish.map((f) => [f.id, f]));
+
+  const haveCount = (kind, id) => {
+    const bag = kind === 'fish' ? fishMap[id]?.caught : cropMap[id]?.produce;
+    return (bag?.normal || 0) + (bag?.fine || 0) + (bag?.golden || 0);
+  };
+
+  const barnRows = [
+    ...snap.crops.map((c) => ({ kind: 'crop', id: c.id, name: c.name, bag: c.produce, marketMult: c.marketMult })),
+    ...snap.fish.map((f) => ({ kind: 'fish', id: f.id, name: f.name, bag: f.caught, marketMult: f.marketMult })),
+  ].filter((r) => (r.bag.normal + r.bag.fine + r.bag.golden) > 0);
+
+  return `
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">${uiIcon('order', 15)} 均衡摸鱼订单（优先点名低等级物种，交单补短板经验）</span>
+      </div>
+      <div class="order-list">
+        ${snap.orders.map((ord) => {
+          const allMet = ord.items.every((it) => haveCount(it.kind, it.id) >= it.qty);
+          return `
+            <div class="order-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>${esc(ord.title)}</strong>
+                <span class="num" style="font-size:11.5px;color:var(--gold);font-weight:700;">+${ord.rewardCoins}币 +${ord.bonusWater}水</span>
+              </div>
+              <div class="order-req-list">
+                ${ord.items.map((it) => {
+                  const def = it.kind === 'fish' ? fishMap[it.id] : cropMap[it.id];
+                  const have = haveCount(it.kind, it.id);
+                  return `<span class="req-chip ${have >= it.qty ? 'met' : ''}">${it.kind === 'fish' ? fishSvg(it.id, 18) : cropSvg(it.id, 'mature', false, 18)} ${esc(def.name)} <span class="num">${have}/${it.qty}</span></span>`;
+                }).join('')}
+              </div>
+              <div style="display:flex;gap:6px;margin-top:auto;">
+                <button class="btn btn-xs ${allMet ? 'primary' : ''}" style="flex:1;justify-content:center;" data-act="complete_order" data-id="${esc(ord.id)}" ${!allMet ? 'disabled' : ''}>
+                  交付 (+${ord.rewardXp} 均衡XP)
+                </button>
+                <button class="btn btn-xs" data-act="refresh_order" data-id="${esc(ord.id)}" title="换一张订单">${uiIcon('sync', 12)}</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-head">
+        <div>
+          <span class="section-title">${uiIcon('market', 15)} 仓库与温和行情</span>
+          <span style="font-size:11px;color:var(--text-muted);margin-left:6px;">波动锁定 85%~120%，${fmtSec(snap.marketNextShiftSec)}后微调</span>
+        </div>
+        <button class="btn btn-xs gold-btn" data-act="sell_all_spare" ${barnRows.length === 0 ? 'disabled' : ''}>一键卖多余（保订单）</button>
+      </div>
+      ${barnRows.length ? `
+        <div class="barn-list">
+          ${barnRows.map((r) => {
+            const pct = Math.round(r.marketMult * 100);
+            const cls = pct >= 106 ? 'market-up' : pct <= 94 ? 'market-down' : '';
+            const total = r.bag.normal + r.bag.fine + r.bag.golden;
+            return `
+              <div class="barn-item">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <strong style="display:inline-flex;align-items:center;gap:5px;">
+                    ${r.kind === 'fish' ? fishSvg(r.id, 22) : cropSvg(r.id, 'mature', false, 22)}
+                    ${esc(r.name)} x${total}
+                  </strong>
+                  <span class="${cls} num" style="font-size:11px;">${pct}%</span>
+                </div>
+                <div style="font-size:11px;color:var(--text-muted);" class="num">
+                  普通 ${r.bag.normal} · 精品 ${r.bag.fine} · 金品 ${r.bag.golden}
+                </div>
+                <button class="btn btn-xs" data-act="sell_item" data-kind="${r.kind}" data-id="${esc(r.id)}">全部卖出</button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : '<div style="color:var(--text-faint);font-size:12px;padding:6px 0;">仓库暂空，去农田或鱼塘收一批新作物吧。</div>'}
+    </div>
+
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">${uiIcon('decor', 15)} 田园风物摆件（零数值膨胀 · 纯视觉装扮）</span>
+      </div>
+      <div class="shop-grid">
+        ${snap.decorations.map((d) => `
+          <div class="shop-card">
+            <div>
+              <div class="shop-card-name">${decorSvg(d.id, 18)} ${esc(d.name)}</div>
+              <div class="shop-card-desc">${esc(d.desc)}</div>
+            </div>
+            ${d.owned
+              ? `<span class="harmony-badge" style="align-self:flex-start;">已摆放在农庄</span>`
+              : `<button class="btn btn-xs gold-btn" data-act="buy_decor" data-id="${esc(d.id)}" ${snap.resources.coins < d.costCoins ? 'disabled' : ''}>${uiIcon('coin', 12)} ${d.costCoins} 币添置</button>`}
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderMasteryTab(snap) {
+  const tk = snap.tokens;
+  const th = snap.thinking;
+  const nextCreditPct = Math.min(100, Math.round((tk.remainderEff / tk.perCreditEff) * 100));
+
+  return `
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">${uiIcon('dollar', 15)} 多平台 AIGC 总 Token 量与美元成本总览</span>
+        <button class="btn btn-xs token-btn" data-act="sync_now">${uiIcon('sync', 12)} 立即扫描本地 AIGC</button>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">累计总 Token 量</div>
+          <div class="kpi-val">${fmtNum(tk.totalTokensAll)}</div>
+          <div class="kpi-sub num">In ${fmtNum(tk.totalInput)} · Out ${fmtNum(tk.totalOutput)} · Cache ${fmtNum(tk.totalCache)}</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">累计折算美元花费</div>
+          <div class="kpi-val" style="color:var(--gold);">${fmtUsd(tk.totalCostUsd)}</div>
+          <div class="kpi-sub">按各模型 $/1M 实时核算</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">今日消耗 / 估算费用</div>
+          <div class="kpi-val" style="font-size:14.5px;">${fmtNum(tk.todayTokensAll)} / ${fmtUsd(tk.todayCostUsd)}</div>
+          <div class="kpi-sub">今日 ${tk.todayTurns} 轮 · 转化 +${tk.todayCredits} 能量</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">AI 思考加速 / 灵云蓄雨</div>
+          <div class="kpi-val" style="color:var(--think);font-size:14.5px;">${fmtSec(th.totalBoostSec)} / ${tk.cloudRainCharge}%</div>
+          <div class="kpi-sub">${th.active ? '当前 1.50x 加速生效中' : '检测到思考自动触发 1.50x'}</div>
+        </div>
+      </div>
+
+      <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">
+        下一颗灵露能量进度：<span class="num">${fmtNum(tk.remainderEff)} / ${fmtNum(tk.perCreditEff)}</span> 有效 Token（Input x1 + Output x2 + Cache x0.08；单轮超 ${fmtNum(tk.perTurnSoftCap)} 启用防膨胀软上限并蓄雨）
+      </div>
+      <div class="progress-track"><div class="progress-fill token" style="width:${nextCreditPct}%"></div></div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">${uiIcon('plug', 15)} 主流工作 AIGC 兼容接入与「思考加速联机」</span>
+      </div>
+      <div class="platform-grid" style="margin-bottom:10px;">
+        ${(tk.platforms || []).map((pl) => `
+          <div class="platform-card ${pl.detected || pl.turns > 0 ? 'connected' : ''}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+              <strong style="font-size:12px;">${esc(pl.name)}</strong>
+              <span class="status-tag ${pl.detected || pl.turns > 0 ? 'live' : ''}">${pl.detected ? '自动侦测' : pl.turns > 0 ? '已录入' : pl.autoScan ? '待检测' : '支持联机'}</span>
+            </div>
+            <div style="font-size:10.5px;color:var(--text-muted);">${esc(pl.category)} · ${pl.turns > 0 ? `${fmtNum(pl.totalTokens)} tok / ${fmtUsd(pl.costUsd)}` : '暂无记录'}</div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div style="padding:9px 10px;background:var(--bg-soft);border:1px solid var(--border);border-radius:8px;margin-bottom:9px;">
+        <div style="font-weight:700;font-size:12px;margin-bottom:6px;display:flex;align-items:center;gap:6px;">
+          ${uiIcon('brain', 14)} 外部工作 AIGC 思考加速联机（Cursor / DeepSeek / ChatGPT / Kimi / 千问等）
+        </div>
+        <div class="form-grid">
+          <label class="field">
+            <span>工作 AIGC 平台</span>
+            <select id="relay-platform">
+              ${(tk.platforms || []).map((p) => `<option value="${esc(p.id)}" ${uiState.relayPlatform === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="field">
+            <span>使用模型</span>
+            <select id="relay-model">
+              ${(tk.pricingCatalog || []).map((m) => `<option value="${esc(m.id)}" ${uiState.relayModel === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}
+            </select>
+          </label>
+          <button class="btn ${th.manualRemainingSec > 0 ? 'primary' : 'think-btn'}" data-act="toggle_thinking_relay">
+            ${uiIcon('brain', 14)} ${th.manualRemainingSec > 0 ? `联机加速中 (${fmtSec(th.manualRemainingSec)}) · 点此停止` : '开启 3 分钟 1.50x 思考加速'}
+          </button>
+        </div>
+      </div>
+
+      <div style="padding:9px 10px;background:var(--bg-soft);border:1px solid var(--border);border-radius:8px;margin-bottom:9px;">
+        <div style="font-weight:700;font-size:12px;margin-bottom:6px;display:flex;align-items:center;gap:6px;">
+          ${uiIcon('plug', 14)} 通用挂载任意 AI 日志目录（免改代码适配市面上任何当前或未来 AI 工具）
+        </div>
+        <div class="form-grid" style="margin-bottom:7px;">
+          <label class="field">
+            <span>AI 工具名</span>
+            <input id="cw-name" type="text" placeholder="如 Trae / Continue / 公司内部AI" value="${esc(uiState.watcherForm.name)}" />
+          </label>
+          <label class="field">
+            <span>本地日志目录或文件路径（支持 .json / .jsonl / .jsonl.zstd）</span>
+            <input id="cw-path" type="text" placeholder="如 ~/.trae/sessions 或 D:\\ai-logs" value="${esc(uiState.watcherForm.path)}" />
+          </label>
+          <label class="field">
+            <span>默认计费模型</span>
+            <select id="cw-model">
+              ${(tk.pricingCatalog || []).map((m) => `<option value="${esc(m.id)}" ${uiState.watcherForm.defaultModel === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}
+            </select>
+          </label>
+          <button class="btn primary" data-act="add_custom_watcher">${uiIcon('plus', 13)} 挂载监测</button>
+        </div>
+        ${(tk.customWatchers || []).length ? `
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px;">
+            ${tk.customWatchers.map((w) => `
+              <span class="decor-badge">
+                <span class="status-tag ${w.detected ? 'live' : ''}">${w.detected ? '已连接' : '路径未找到'}</span>
+                <strong>${esc(w.name)}</strong> (${esc(w.path)})
+                <button class="btn-xs" data-act="remove_custom_watcher" data-id="${esc(w.id)}" title="移除">x</button>
+              </span>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+
+      <div style="padding:9px 10px;background:var(--bg-soft);border:1px solid var(--border);border-radius:8px;">
+        <div style="font-weight:700;font-size:12px;margin-bottom:6px;">手动补录外部 AIGC 消耗（实时折算美元、发灵露能量并触发 90 秒思考加速）</div>
+        <div class="form-grid">
+          <label class="field">
+            <span>平台</span>
+            <select id="ext-platform">
+              ${(tk.platforms || []).map((p) => `<option value="${esc(p.id)}" ${uiState.extForm.platform === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="field">
+            <span>模型（匹配 $/1M 单价）</span>
+            <select id="ext-model">
+              ${(tk.pricingCatalog || []).map((m) => `<option value="${esc(m.id)}" ${uiState.extForm.model === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="field">
+            <span>Input Tokens</span>
+            <input id="ext-in" type="number" min="0" value="${esc(uiState.extForm.inputTokens)}" />
+          </label>
+          <label class="field">
+            <span>Output Tokens</span>
+            <input id="ext-out" type="number" min="0" value="${esc(uiState.extForm.outputTokens)}" />
+          </label>
+          <label class="field">
+            <span>Cache Read</span>
+            <input id="ext-cache" type="number" min="0" value="${esc(uiState.extForm.cacheTokens)}" />
+          </label>
+          <button class="btn primary" data-act="submit_external_usage">记账并转化能量</button>
+        </div>
+        ${tk.bridgePath ? `
+          <div class="code-snippet">通用本地落盘/Hook 协议（任一方式均可接入任意 AI）：<br/>1) 追加 JSON 行到：${esc(tk.bridgePath)}<br/>2) 本地 HTTP Webhook：POST http://127.0.0.1:3846/api/ingest 或 /api/thinking</div>
+        ` : ''}
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">${uiIcon('chart', 15)} 已追踪模型消耗明细（含每 1M Token 美元单价与小计）</span>
+      </div>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>模型</th>
+              <th>平台</th>
+              <th>轮次</th>
+              <th>Input</th>
+              <th>Cache</th>
+              <th>Output</th>
+              <th>总 Token</th>
+              <th>单价 (In / Cache / Out per 1M)</th>
+              <th>估算花费</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${(tk.modelBreakdown || []).length ? tk.modelBreakdown.map((m) => `
+              <tr>
+                <td><strong>${esc(m.model)}</strong></td>
+                <td>${esc(m.platform)}</td>
+                <td class="num">${m.turns}</td>
+                <td class="num">${fmtNum(m.input)}</td>
+                <td class="num">${fmtNum(m.cache)}</td>
+                <td class="num">${fmtNum(m.output)}</td>
+                <td class="num"><strong>${fmtNum(m.totalTokens)}</strong></td>
+                <td class="num">${fmtRate(m.inputPer1M)} / ${fmtRate(m.cachePer1M)} / ${fmtRate(m.outputPer1M)}</td>
+                <td class="num" style="color:var(--gold);font-weight:700;">${fmtUsd(m.costUsd)}</td>
+              </tr>
+            `).join('') : '<tr><td colspan="9" style="color:var(--text-faint);">暂无模型统计记录，任意 AI 对话后自动呈现。</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">${uiIcon('dollar', 15)} 主流 AI 每 1M Token 美元参考单价表（支持自定义改价）</span>
+        <button class="btn btn-xs" data-act="reset_all_pricing">恢复全部默认价</button>
+      </div>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>厂商</th>
+              <th>模型系列</th>
+              <th>Input / 1M</th>
+              <th>Cache Read / 1M</th>
+              <th>Output / 1M</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${(tk.pricingCatalog || []).map((m) => {
+              if (uiState.editingPriceId === m.id) {
+                return `
+                  <tr>
+                    <td>${esc(m.vendor)}</td>
+                    <td><strong>${esc(m.label)}</strong></td>
+                    <td><input id="edit-in" type="number" step="0.01" style="width:72px" value="${m.inputPer1M}" /></td>
+                    <td><input id="edit-cache" type="number" step="0.005" style="width:72px" value="${m.cachePer1M}" /></td>
+                    <td><input id="edit-out" type="number" step="0.01" style="width:72px" value="${m.outputPer1M}" /></td>
+                    <td>
+                      <button class="btn btn-xs primary" data-act="save_price" data-id="${esc(m.id)}">保存</button>
+                      <button class="btn btn-xs" data-act="cancel_price">取消</button>
+                    </td>
+                  </tr>
+                `;
+              }
+              return `
+                <tr>
+                  <td>${esc(m.vendor)}</td>
+                  <td><strong>${esc(m.label)}</strong>${m.isCustom ? ' <span class="harmony-badge">自定义</span>' : ''}</td>
+                  <td class="num">${fmtRate(m.inputPer1M)}</td>
+                  <td class="num">${fmtRate(m.cachePer1M)}</td>
+                  <td class="num" style="font-weight:700;">${fmtRate(m.outputPer1M)}</td>
+                  <td><button class="btn btn-xs" data-act="edit_price" data-id="${esc(m.id)}">改价</button></td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">${uiIcon('land', 15)} 农田熟稔度总览（每块田独立 Lv.1 -> Lv.10，速度上限 +30%）</span>
+      </div>
+      <div class="mastery-grid">
+        ${snap.plots.filter((p) => p.unlocked).map((p) => {
+          const xpPct = p.xpReq > 0 ? Math.round((p.xp / p.xpReq) * 100) : 100;
+          return `
+            <div class="mastery-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>第 ${p.id} 块田</strong>
+                <span class="lv-pill ${p.isLagging ? 'lag' : ''}">Lv.${p.level}/10${p.isLagging ? ' 扶持' : ''}</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width:${xpPct}%"></div></div>
+              <div style="font-size:10.5px;color:var(--text-muted);" class="num">
+                加速 +${p.speedBonusPct}% · 精品 +${p.qualityBonusPct}% · 保水 +${p.moistureSavePct}%
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">${uiIcon('leaf', 15)} 种子驯化图鉴（每类独立 Lv.1 -> Lv.10，售价上限 x1.45）</span>
+      </div>
+      <div class="mastery-grid">
+        ${snap.crops.map((c) => {
+          const xpPct = c.xpReq > 0 ? Math.round((c.xp / c.xpReq) * 100) : 100;
+          return `
+            <div class="mastery-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="display:inline-flex;align-items:center;gap:6px;">${cropSvg(c.id, 'mature', false, 24)} ${esc(c.name)}</strong>
+                <span class="lv-pill ${c.isLagging ? 'lag' : ''}">Lv.${c.level} · x${c.valueMult.toFixed(2)}</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill gold" style="width:${xpPct}%"></div></div>
+              <div style="font-size:10.5px;color:var(--text-muted);">累计收获 ${c.harvested} 次</div>
+              ${[3, 6, 9].map((lv) => `
+                <div class="trait-line ${c.level >= lv ? 'unlocked' : ''}">
+                  [${c.level >= lv ? '已解锁' : `Lv.${lv}`}] ${esc(c.traits[lv])}
+                </div>
+              `).join('')}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">${uiIcon('fish', 15)} 鱼塘养殖与野钓奇遇图鉴（售价上限 x1.45）</span>
+      </div>
+      <div class="mastery-grid" style="margin-bottom:10px;">
+        ${snap.fish.map((f) => {
+          const xpPct = f.xpReq > 0 ? Math.round((f.xp / f.xpReq) * 100) : 100;
+          return `
+            <div class="mastery-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="display:inline-flex;align-items:center;gap:6px;">${fishSvg(f.id, 28)} ${esc(f.name)}</strong>
+                <span class="lv-pill ${f.isLagging ? 'lag' : ''}">Lv.${f.level} · x${f.valueMult.toFixed(2)}</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill water" style="width:${xpPct}%"></div></div>
+              ${[3, 6, 9].map((lv) => `
+                <div class="trait-line ${f.level >= lv ? 'unlocked' : ''}">
+                  [${f.level >= lv ? '已解锁' : `Lv.${lv}`}] ${esc(f.traits[lv])}
+                </div>
+              `).join('')}
+            </div>
+          `;
+        }).join('')}
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        ${snap.wildCatchesCatalog.map((w) => `
+          <span class="decor-badge" title="${esc(w.flavor)}">${uiIcon('hook', 13)} ${esc(w.name)} x${w.count}</span>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-head"><span class="section-title">${uiIcon('order', 15)} 田园摸鱼日志</span></div>
+      <div class="feed-list">
+        ${(snap.log || []).map((item) => `
+          <div class="feed-row">
+            <span style="display:inline-flex;align-items:center;gap:6px;">${uiIcon(item.tag || 'leaf', 13)} ${esc(item.text)}</span>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function render() {
+  const root = document.getElementById('app');
+  if (!root) return;
+  const snap = uiState.snap;
+  if (!snap) return;
+
+  if (uiState.bossMode) {
+    root.innerHTML = renderBossMode(snap);
+    return;
+  }
+
+  const res = snap.resources;
+  const th = snap.thinking || {};
+  const tk = snap.tokens || {};
+  const farmReady = snap.plots.some((p) => p.ready || p.event);
+  const pondReady = snap.pond.slots.some((s) => s.ready) || Boolean(snap.pond.wildRipple);
+  const orderReady = snap.orders.some((ord) =>
+    ord.items.every((it) => {
+      const def = it.kind === 'fish'
+        ? snap.fish.find((f) => f.id === it.id)?.caught
+        : snap.crops.find((c) => c.id === it.id)?.produce;
+      return ((def?.normal || 0) + (def?.fine || 0) + (def?.golden || 0)) >= it.qty;
+    })
+  );
+
+  let bodyHtml = '';
+  if (uiState.tab === 'farm') bodyHtml = renderFarmTab(snap);
+  else if (uiState.tab === 'pond') bodyHtml = renderPondTab(snap);
+  else if (uiState.tab === 'market') bodyHtml = renderMarketTab(snap);
+  else bodyHtml = renderMasteryTab(snap);
+
+  root.innerHTML = `
+    <div class="topbar">
+      <div class="topbar-row">
+        <div class="brand">
+          <span class="brand-mark">${uiIcon('leaf', 16)}</span>
+          <span class="brand-title">摸鱼田园 · Token Farm</span>
+          <span class="weather-chip" title="${esc(snap.weather.desc)}">${uiIcon(snap.weather.iconKey || 'sun', 13)} ${esc(snap.weather.name)}</span>
+        </div>
+        <div class="top-actions">
+          <button class="icon-btn ${th.active ? 'think-on' : ''}" data-act="quick_toggle_thinking" title="有工作 AI 正在思考时自动加速 1.50x；也可点此手动联机外部 AI">
+            ${uiIcon('brain', 13)} ${th.active ? '思考加速 1.5x' : '思考联机'}
+          </button>
+          <button class="icon-btn" data-act="sync_now" title="同步所有本地 AIGC Token">${uiIcon('sync', 13)} 同步</button>
+          ${isStandaloneHttp ? `<button class="icon-btn" data-act="toggle_theme" title="切换日间/深色主题">${uiIcon(uiState.theme === 'dark' ? 'sun' : 'moon', 13)}</button>` : ''}
+          <button class="icon-btn" data-act="toggle_boss" title="一键老板键 (B / Esc)">${uiIcon('glasses', 13)} 老板键</button>
+        </div>
+      </div>
+
+      <div class="thinking-strip ${th.active ? 'active' : ''}">
+        <div class="thinking-left">
+          <span class="pulse-dot ${th.active ? 'live' : ''}"></span>
+          <span>
+            ${th.active
+              ? `<strong>AI 思考加速中 1.50x</strong> · ${esc(th.source)} (${esc(th.model)})${th.manualRemainingSec > 0 ? ` · 剩 ${fmtSec(th.manualRemainingSec)}` : ' · 自动侦测'}`
+              : '工作 AI 待命中 · 任意本地 AI 开始思考或开启联机即刻 1.50x 加速生长'}
+          </span>
+        </div>
+        <button class="telemetry-mini" data-act="goto_tab" data-tab="mastery" title="查看各模型 $/1M 美元单价与总消耗">
+          <span>总 Token <strong>${fmtNum(tk.totalTokensAll)}</strong></span>
+          <span>折算 <strong>${fmtUsd(tk.totalCostUsd)}</strong></span>
+        </button>
+      </div>
+
+      <div class="resource-bar">
+        <button class="res-pill token num" data-act="goto_tab" data-tab="mastery" title="多平台 AIGC 真实 Token 转化，用于买水、买地、扩塘">
+          ${uiIcon('bolt', 13)} ${res.tokenEnergy} 能量
+        </button>
+        <button class="res-pill water num" data-act="open_water_shop" title="点击打开灵泉买水面板">
+          ${uiIcon('drop', 13)} ${res.water}/${res.tankCap} 水
+        </button>
+        <span class="res-pill coin num" title="农庄币：买种子、鱼苗、松土、风物摆件">${uiIcon('coin', 13)} ${res.coins} 币</span>
+        <span class="res-pill eco num" title="田间虫饵：鱼塘投喂加速 +25%">${uiIcon('bug', 13)} 虫饵 ${res.bugs}</span>
+        <span class="res-pill eco num" title="富氧塘泥水：浇田额外 +7 地块经验">${uiIcon('bubble', 13)} 塘水 ${res.pondWater}</span>
+      </div>
+
+      <div class="quote-strip">
+        <span>${esc(snap.quote)}</span>
+        <span class="num">今日 ${fmtNum(tk.todayTokensAll)} tok · ${fmtUsd(tk.todayCostUsd)}</span>
+      </div>
+    </div>
+
+    ${uiState.toast ? `
+      <div class="toast ${uiState.toast.ok ? 'ok' : 'err'}">
+        ${uiIcon(uiState.toast.ok ? 'check' : 'alert', 14)}
+        <span>${esc(uiState.toast.text)}</span>
+      </div>
+    ` : ''}
+
+    ${bodyHtml}
+
+    <nav class="bottom-nav">
+      <button class="nav-btn ${uiState.tab === 'farm' ? 'active' : ''}" data-act="goto_tab" data-tab="farm">
+        ${uiIcon('leaf', 17)}<span>农田</span>
+        ${farmReady ? '<span class="nav-dot"></span>' : ''}
+      </button>
+      <button class="nav-btn ${uiState.tab === 'pond' ? 'active' : ''}" data-act="goto_tab" data-tab="pond">
+        ${uiIcon('fish', 17)}<span>鱼塘</span>
+        ${pondReady ? '<span class="nav-dot"></span>' : ''}
+      </button>
+      <button class="nav-btn ${uiState.tab === 'market' ? 'active' : ''}" data-act="goto_tab" data-tab="market">
+        ${uiIcon('market', 17)}<span>集市订单</span>
+        ${orderReady ? '<span class="nav-dot"></span>' : ''}
+      </button>
+      <button class="nav-btn ${uiState.tab === 'mastery' ? 'active' : ''}" data-act="goto_tab" data-tab="mastery">
+        ${uiIcon('chart', 17)}<span>AIGC与均衡</span>
+      </button>
+    </nav>
+  `;
+}
+
+// Smooth 60fps fishing mini-game loop
+function startReelGame() {
+  if (!uiState.snap?.pond?.wildRipple) return;
+  uiState.reelActive = true;
+  uiState.reelPos = 0.08;
+  uiState.reelDir = 1;
+  render();
+
+  let prev = performance.now();
+  const step = (ts) => {
+    if (!uiState.reelActive) return;
+    const dt = Math.min(0.05, (ts - prev) / 1000);
+    prev = ts;
+    uiState.reelPos += uiState.reelDir * dt * 1.18;
+    if (uiState.reelPos >= 0.96) {
+      uiState.reelPos = 0.96;
+      uiState.reelDir = -1;
+    } else if (uiState.reelPos <= 0.04) {
+      uiState.reelPos = 0.04;
+      uiState.reelDir = 1;
+    }
+    const el = document.getElementById('reel-cursor');
+    if (el) el.style.left = `${(uiState.reelPos * 100).toFixed(1)}%`;
+    uiState.reelRaf = requestAnimationFrame(step);
+  };
+  uiState.reelRaf = requestAnimationFrame(step);
+}
+
+function stopReelGame(submit = false) {
+  if (uiState.reelRaf) cancelAnimationFrame(uiState.reelRaf);
+  uiState.reelRaf = null;
+  const pos = uiState.reelPos;
+  uiState.reelActive = false;
+  if (submit) {
+    doAction('catch_wild', { pos });
+  } else {
+    render();
+  }
+}
+
+document.addEventListener('change', (e) => {
+  const id = e.target?.id;
+  if (id === 'relay-platform') uiState.relayPlatform = e.target.value;
+  if (id === 'relay-model') uiState.relayModel = e.target.value;
+  if (id === 'ext-platform') uiState.extForm.platform = e.target.value;
+  if (id === 'ext-model') uiState.extForm.model = e.target.value;
+  if (id === 'ext-in') uiState.extForm.inputTokens = e.target.value;
+  if (id === 'ext-out') uiState.extForm.outputTokens = e.target.value;
+  if (id === 'ext-cache') uiState.extForm.cacheTokens = e.target.value;
+  if (id === 'cw-name') uiState.watcherForm.name = e.target.value;
+  if (id === 'cw-path') uiState.watcherForm.path = e.target.value;
+  if (id === 'cw-model') uiState.watcherForm.defaultModel = e.target.value;
+});
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn || btn.disabled) return;
+  const act = btn.dataset.act;
+
+  if (act === 'toggle_boss') {
+    if (uiState.reelActive) stopReelGame(false);
+    uiState.bossMode = !uiState.bossMode;
+    render();
+    return;
+  }
+  if (act === 'toggle_theme') {
+    uiState.theme = uiState.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = uiState.theme;
+    try { localStorage.setItem('token-farm-theme', uiState.theme); } catch {}
+    render();
+    return;
+  }
+  if (act === 'goto_tab') {
+    if (uiState.reelActive) stopReelGame(false);
+    uiState.tab = btn.dataset.tab || 'farm';
+    render();
+    return;
+  }
+  if (act === 'open_water_shop') {
+    uiState.tab = 'farm';
+    uiState.showWaterShop = true;
+    render();
+    return;
+  }
+  if (act === 'toggle_water_shop') {
+    uiState.showWaterShop = !uiState.showWaterShop;
+    render();
+    return;
+  }
+  if (act === 'select_crop') {
+    uiState.selectedCrop = btn.dataset.id;
+    render();
+    return;
+  }
+  if (act === 'select_fish') {
+    uiState.selectedFish = btn.dataset.id;
+    render();
+    return;
+  }
+  if (act === 'sync_now') {
+    syncNow(false);
+    return;
+  }
+  if (act === 'start_reel') {
+    startReelGame();
+    return;
+  }
+  if (act === 'finish_reel') {
+    stopReelGame(true);
+    return;
+  }
+  if (act === 'cancel_reel') {
+    stopReelGame(false);
+    return;
+  }
+  if (act === 'edit_price') {
+    uiState.editingPriceId = btn.dataset.id;
+    render();
+    return;
+  }
+  if (act === 'cancel_price') {
+    uiState.editingPriceId = null;
+    render();
+    return;
+  }
+  if (act === 'save_price') {
+    const modelId = btn.dataset.id;
+    const inputPer1M = Number(document.getElementById('edit-in')?.value);
+    const cachePer1M = Number(document.getElementById('edit-cache')?.value);
+    const outputPer1M = Number(document.getElementById('edit-out')?.value);
+    uiState.editingPriceId = null;
+    doAction('update_model_pricing', { modelId, inputPer1M, cachePer1M, outputPer1M });
+    return;
+  }
+  if (act === 'reset_all_pricing') {
+    uiState.editingPriceId = null;
+    doAction('reset_model_pricing', {});
+    return;
+  }
+  if (act === 'quick_toggle_thinking') {
+    const enable = !(uiState.snap?.thinking?.manualRemainingSec > 0);
+    doAction('toggle_thinking_relay', {
+      enable,
+      platform: uiState.relayPlatform,
+      model: uiState.relayModel,
+      minutes: 3,
+    });
+    return;
+  }
+  if (act === 'toggle_thinking_relay') {
+    const pEl = document.getElementById('relay-platform');
+    const mEl = document.getElementById('relay-model');
+    if (pEl) uiState.relayPlatform = pEl.value;
+    if (mEl) uiState.relayModel = mEl.value;
+    const enable = !(uiState.snap?.thinking?.manualRemainingSec > 0);
+    doAction('toggle_thinking_relay', {
+      enable,
+      platform: uiState.relayPlatform,
+      model: uiState.relayModel,
+      minutes: 3,
+    });
+    return;
+  }
+  if (act === 'submit_external_usage') {
+    const platform = document.getElementById('ext-platform')?.value || uiState.extForm.platform;
+    const model = document.getElementById('ext-model')?.value || uiState.extForm.model;
+    const inputTokens = Number(document.getElementById('ext-in')?.value || 0);
+    const outputTokens = Number(document.getElementById('ext-out')?.value || 0);
+    const cacheTokens = Number(document.getElementById('ext-cache')?.value || 0);
+    uiState.extForm = { platform, model, inputTokens: String(inputTokens), outputTokens: String(outputTokens), cacheTokens: String(cacheTokens) };
+    doAction('log_external_usage', { platform, model, inputTokens, outputTokens, cacheTokens });
+    return;
+  }
+  if (act === 'add_custom_watcher') {
+    const name = (document.getElementById('cw-name')?.value || uiState.watcherForm.name || '').trim();
+    const watchPath = (document.getElementById('cw-path')?.value || uiState.watcherForm.path || '').trim();
+    const defaultModel = document.getElementById('cw-model')?.value || uiState.watcherForm.defaultModel;
+    uiState.watcherForm = { name: '', path: '', defaultModel };
+    doAction('add_custom_watcher', { name, path: watchPath, defaultModel });
+    return;
+  }
+  if (act === 'remove_custom_watcher') {
+    doAction('remove_custom_watcher', { id: btn.dataset.id });
+    return;
+  }
+
+  switch (act) {
+    case 'plant':
+      doAction('plant', { plotId: Number(btn.dataset.plot), cropId: uiState.selectedCrop });
+      break;
+    case 'water_plot':
+      doAction('water_plot', { plotId: Number(btn.dataset.plot), usePondWater: btn.dataset.pond === '1' });
+      break;
+    case 'harvest_plot':
+      doAction('harvest_plot', { plotId: Number(btn.dataset.plot) });
+      break;
+    case 'clear_event':
+      e.stopPropagation();
+      doAction('clear_event', { plotId: Number(btn.dataset.plot) });
+      break;
+    case 'tend_plot':
+      doAction('tend_plot', { plotId: Number(btn.dataset.plot) });
+      break;
+    case 'water_all':
+    case 'harvest_all':
+    case 'pump_well':
+    case 'buy_plot':
+    case 'buy_pond_slot':
+    case 'upgrade_tank':
+    case 'feed_pond':
+    case 'refresh_pond':
+    case 'sell_all_spare':
+      doAction(act, {});
+      break;
+    case 'buy_water':
+      doAction('buy_water', { packId: btn.dataset.pack });
+      break;
+    case 'stock_fish':
+      doAction('stock_fish', { slotId: Number(btn.dataset.slot), fishId: uiState.selectedFish });
+      break;
+    case 'harvest_fish':
+      doAction('harvest_fish', { slotId: Number(btn.dataset.slot) });
+      break;
+    case 'complete_order':
+    case 'refresh_order':
+      doAction(act, { orderId: btn.dataset.id });
+      break;
+    case 'sell_item':
+      doAction('sell_item', { kind: btn.dataset.kind, id: btn.dataset.id });
+      break;
+    case 'buy_decor':
+      doAction('buy_decor', { decorId: btn.dataset.id });
+      break;
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (isInputFocused()) return;
+  if (uiState.reelActive && e.code === 'Space') {
+    e.preventDefault();
+    stopReelGame(true);
+    return;
+  }
+  if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
+    if (uiState.reelActive) stopReelGame(false);
+    uiState.bossMode = !uiState.bossMode;
+    render();
+  }
+});
+
+// Smooth 1-second in-place DOM ticker (reflects 1.50x thinking boost smoothly without breaking SVG fish!)
+setInterval(() => {
+  if (!uiState.snap || uiState.reelActive || uiState.bossMode || isInputFocused()) return;
+  const snap = uiState.snap;
+  let needFullRender = false;
+  const thinkingMult = snap.thinking?.active ? (snap.thinking.boostMult || 1.5) : 1.0;
+
+  if (snap.thinking?.manualRemainingSec > 0) {
+    snap.thinking.manualRemainingSec = Math.max(0, snap.thinking.manualRemainingSec - 1);
+    if (snap.thinking.manualRemainingSec === 0) syncNow(true);
+  }
+
+  if (snap.resources.wellCooldownLeft > 0) {
+    snap.resources.wellCooldownLeft = Math.max(0, snap.resources.wellCooldownLeft - 1);
+    const wellBtn = document.querySelector('[data-well-btn="1"]');
+    if (wellBtn) {
+      wellBtn.innerHTML = `${uiIcon('well', 14)} 打井${snap.resources.wellCooldownLeft > 0 ? ` (${snap.resources.wellCooldownLeft}s)` : ' +2水'}`;
+      if (snap.resources.wellCooldownLeft === 0 && snap.resources.water < snap.resources.tankCap) {
+        wellBtn.disabled = false;
+      }
+    }
+  }
+
+  for (const p of snap.plots) {
+    if (p.tendCooldownLeft > 0) {
+      p.tendCooldownLeft = Math.max(0, snap.plots.find((x) => x.id === p.id).tendCooldownLeft - 1);
+      if (p.tendCooldownLeft === 0) needFullRender = true;
+    }
+    if (p.unlocked && p.cropId && !p.ready) {
+      const speed =
+        (1 + p.speedBonusPct / 100) *
+        thinkingMult *
+        (p.moisture < 12 ? 0.35 : p.moisture < 35 ? 0.72 : 1.0);
+      p.progressSec = Math.min(p.growNeedSec, p.progressSec + speed);
+      const oldPct = p.pct;
+      p.pct = Math.min(100, Math.round((p.progressSec / p.growNeedSec) * 100));
+      if (p.progressSec >= p.growNeedSec) {
+        p.ready = true;
+        needFullRender = true;
+      } else if ((oldPct < 25 && p.pct >= 25) || (oldPct < 65 && p.pct >= 65)) {
+        needFullRender = true;
+      } else {
+        const subEl = document.querySelector(`[data-plot-sub="${p.id}"]`);
+        if (subEl) {
+          subEl.textContent = `${p.pct}% · 剩 ${fmtSec(p.growNeedSec - p.progressSec)}${thinkingMult > 1 ? ' · 1.5x' : ''}`;
+        }
+      }
+    }
+  }
+
+  for (const s of snap.pond.slots) {
+    if (s.unlocked && s.fishId && !s.ready) {
+      const speed =
+        thinkingMult *
+        (snap.pond.oxygen < 35 ? 0.6 : 1.0) *
+        (s.fedBoostSec > 0 ? 1.25 : 1.0);
+      if (s.fedBoostSec > 0) s.fedBoostSec = Math.max(0, s.fedBoostSec - 1);
+      s.progressSec = Math.min(s.growNeedSec, s.progressSec + speed);
+      s.pct = Math.min(100, Math.round((s.progressSec / s.growNeedSec) * 100));
+      if (s.progressSec >= s.growNeedSec) {
+        s.ready = true;
+        needFullRender = true;
+      } else {
+        const subEl = document.querySelector(`[data-slot-sub="${s.id}"]`);
+        const barEl = document.querySelector(`[data-slot-bar="${s.id}"]`);
+        if (subEl) subEl.textContent = `${s.pct}% · 剩 ${fmtSec(s.growNeedSec - s.progressSec)}`;
+        if (barEl) barEl.style.width = `${s.pct}%`;
+      }
+    }
+  }
+
+  if (snap.pond.nextRippleInSec > 0 && !snap.pond.wildRipple) {
+    snap.pond.nextRippleInSec = Math.max(0, snap.pond.nextRippleInSec - 1);
+    const ripEl = document.querySelector('[data-pond-ripple-label="1"]');
+    if (ripEl) ripEl.innerHTML = `${uiIcon('hook', 13)} 下一波冒泡 ~${fmtSec(snap.pond.nextRippleInSec)}`;
+    if (snap.pond.nextRippleInSec === 0) syncNow(true);
+  }
+
+  if (needFullRender) render();
+}, 1000);
+
+// Frequent 8-second live sync so active AI thinking & fresh tokens appear almost instantaneously
+setInterval(() => {
+  if (document.visibilityState === 'visible') syncNow(true);
+}, 8000);
+
+window.addEventListener('focus', () => {
+  syncNow(true);
+});
+
+function applyHostContext(ctx) {
+  if (!ctx) return;
+  if (ctx.theme) {
+    applyDocumentTheme(ctx.theme);
+    document.documentElement.dataset.theme = ctx.theme;
+  }
+  if (ctx.styles?.variables) {
+    applyHostStyleVariables(ctx.styles.variables);
+  }
+  if (ctx.styles?.css?.fonts) {
+    applyHostFonts(ctx.styles.css.fonts);
+  }
+}
+
+app.ontoolinput = ({ arguments: args }) => {
+  if (args?.tab && ['farm', 'pond', 'market', 'mastery'].includes(args.tab)) {
+    uiState.tab = args.tab;
+  }
+};
+
+app.ontoolresult = (result) => {
+  if (result?.structuredContent) {
+    applySnapshot(result.structuredContent, result.structuredContent._initialTab || null);
+  }
+};
+
+app.onhostcontextchanged = (ctx) => {
+  applyHostContext(ctx);
+};
+
+async function init() {
+  if (isStandaloneHttp) {
+    let savedTheme = null;
+    try { savedTheme = localStorage.getItem('token-farm-theme'); } catch {}
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    uiState.theme = savedTheme || (prefersDark ? 'dark' : 'light');
+    document.documentElement.dataset.theme = uiState.theme;
+    await syncNow(true);
+    return;
+  }
+  try {
+    await app.connect();
+    applyHostContext(app.getHostContext());
+    if (!uiState.snap) {
+      await syncNow(true);
+    }
+  } catch (err) {
+    const root = document.getElementById('app');
+    if (root) {
+      root.innerHTML = `<div class="loading-state"><div>连接 MCP Host 失败：${esc(err?.message || err)}</div></div>`;
+    }
+  }
+}
+
+init();
