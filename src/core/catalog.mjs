@@ -406,23 +406,23 @@ export const DEFAULT_OWNED_SKINS = [
   'well:wooden',
 ];
 
-// Curated 2.5D isometric placement spots on the 960x468 courtyard scene (zero overlap with plots/house/well)
+// Curated 2.5D isometric placement spots on the 960x500 illustrated courtyard scene
 export const FARM_DECOR_SPOTS = [
-  { id: 'hill_left', label: '农舍左丘', x: 76, y: 192, zone: 'yard', scale: 0.9, layer: 'back' },
-  { id: 'house_side', label: '屋侧花畦', x: 306, y: 178, zone: 'yard', scale: 0.9, layer: 'back' },
-  { id: 'garden_top', label: '北坡观景台', x: 484, y: 154, zone: 'yard', scale: 0.92, layer: 'back' },
-  { id: 'pond_shore_l', label: '池畔左岸', x: 628, y: 192, zone: 'any', scale: 0.92, layer: 'back' },
-  { id: 'pond_bridge', label: '荷塘水心', x: 798, y: 210, zone: 'pond', scale: 1.02, layer: 'pond' },
-  { id: 'hill_right', label: '东岸高坡', x: 898, y: 170, zone: 'any', scale: 0.92, layer: 'back' },
-  { id: 'house_front', label: '屋前庭院', x: 204, y: 232, zone: 'yard', scale: 0.9, layer: 'back' },
-  { id: 'yard_mid_l', label: '左院草坪', x: 134, y: 344, zone: 'yard', scale: 0.96, layer: 'front' },
-  { id: 'field_left', label: '田埂西侧', x: 226, y: 366, zone: 'yard', scale: 0.96, layer: 'front' },
-  { id: 'pond_shore_b', label: '池塘南岸', x: 748, y: 332, zone: 'any', scale: 0.96, layer: 'front' },
-  { id: 'pond_shore_r', label: '东畔石阶', x: 892, y: 320, zone: 'any', scale: 0.96, layer: 'front' },
-  { id: 'gate_left', label: '院门左侧', x: 88, y: 424, zone: 'yard', scale: 0.98, layer: 'front' },
-  { id: 'field_bottom_l', label: '南田草坪', x: 296, y: 430, zone: 'yard', scale: 0.98, layer: 'front' },
-  { id: 'front_right', label: '右前树荫', x: 658, y: 418, zone: 'yard', scale: 1.0, layer: 'front' },
-  { id: 'corner_br', label: '东南花园', x: 826, y: 408, zone: 'yard', scale: 1.0, layer: 'front' },
+  { id: 'hill_left', label: '农舍左丘', x: 64, y: 214, zone: 'yard', scale: 0.9, layer: 'back' },
+  { id: 'house_side', label: '屋侧花畦', x: 318, y: 204, zone: 'yard', scale: 0.88, layer: 'back' },
+  { id: 'garden_top', label: '北坡观景台', x: 492, y: 172, zone: 'yard', scale: 0.9, layer: 'back' },
+  { id: 'pond_shore_l', label: '池畔左岸', x: 622, y: 222, zone: 'any', scale: 0.9, layer: 'back' },
+  { id: 'pond_bridge', label: '荷塘水心', x: 794, y: 266, zone: 'pond', scale: 1.06, layer: 'pond' },
+  { id: 'hill_right', label: '东岸高坡', x: 896, y: 196, zone: 'any', scale: 0.9, layer: 'back' },
+  { id: 'house_front', label: '屋前庭院', x: 256, y: 260, zone: 'yard', scale: 0.88, layer: 'back' },
+  { id: 'yard_mid_l', label: '左院草坪', x: 162, y: 376, zone: 'yard', scale: 0.95, layer: 'front' },
+  { id: 'field_left', label: '田埂西侧', x: 256, y: 404, zone: 'yard', scale: 0.96, layer: 'front' },
+  { id: 'pond_shore_b', label: '池塘南岸', x: 754, y: 368, zone: 'any', scale: 0.96, layer: 'front' },
+  { id: 'pond_shore_r', label: '东畔石阶', x: 890, y: 356, zone: 'any', scale: 0.95, layer: 'front' },
+  { id: 'gate_left', label: '院门左侧', x: 82, y: 462, zone: 'yard', scale: 0.98, layer: 'front' },
+  { id: 'field_bottom_l', label: '南田草坪', x: 342, y: 470, zone: 'yard', scale: 0.98, layer: 'front' },
+  { id: 'front_right', label: '右前树荫', x: 666, y: 462, zone: 'yard', scale: 1.0, layer: 'front' },
+  { id: 'corner_br', label: '东南花园', x: 832, y: 450, zone: 'yard', scale: 1.0, layer: 'front' },
 ];
 
 export function isDecorCompatibleWithSpot(decor, spot) {

@@ -1615,26 +1615,138 @@ input:focus, select:focus {
   line-height: 0;
   background: var(--bg-soft);
   user-select: none;
+  overflow: hidden;
+  --px: 0;
+  --py: 0;
 }
 
 .farm-scene-svg {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 960 / 468;
+  aspect-ratio: 960 / 500;
 }
 
 .farm-scene-svg .clickable {
   cursor: pointer;
 }
 
-.farm-scene-svg .crop-art-wrap {
-  transform-box: fill-box;
-  transform-origin: 50% 88%;
+.sprite-img {
+  object-fit: contain;
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 3px rgba(20, 32, 18, 0.22));
 }
 
-.farm-scene-svg .iso-plot.unlocked:hover .iso-soil-top {
-  filter: brightness(1.13);
+.sprite-img.sprite-ready {
+  filter: drop-shadow(0 0 6px rgba(245, 200, 72, 0.72));
+}
+
+.skin-thumb-cover {
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.farm-scene-svg .sprite-shadow {
+  filter: drop-shadow(0 3px 4px rgba(18, 30, 16, 0.34));
+}
+
+/* Subtle 2.5D Live2D-style depth parallax */
+.farm-scene-svg .parallax-bg {
+  transform: translate(calc(var(--px, 0) * -4px), calc(var(--py, 0) * -2.2px));
+  transition: transform 0.22s ease-out;
+}
+
+.farm-scene-svg .parallax-mid {
+  transform: translate(calc(var(--px, 0) * 1.4px), calc(var(--py, 0) * 0.8px));
+  transition: transform 0.22s ease-out;
+}
+
+.farm-scene-svg .parallax-fg {
+  transform: translate(calc(var(--px, 0) * 3.8px), calc(var(--py, 0) * 2px));
+  transition: transform 0.22s ease-out;
+}
+
+/* Live2D-style organic idle motion for crops & courtyard props */
+.farm-scene-svg .crop-live-wrap,
+.farm-scene-svg .prop-live-wrap {
+  transform-box: fill-box;
+  transform-origin: 50% 92%;
+}
+
+.farm-scene-svg .live-crop-sway {
+  animation: liveWindSway 3.4s ease-in-out infinite;
+}
+
+.farm-scene-svg .live-crop-breathe {
+  animation: liveSoftBreathe 3.2s ease-in-out infinite;
+}
+
+.farm-scene-svg .live-crop-ready {
+  animation: liveReadyBob 1.75s ease-in-out infinite;
+}
+
+.farm-scene-svg .live-sway {
+  animation: liveWindSway 4.2s ease-in-out infinite;
+}
+
+.farm-scene-svg .live-breathe {
+  animation: liveSoftBreathe 2.8s ease-in-out infinite;
+}
+
+.farm-scene-svg .live-swing {
+  transform-origin: 50% 18%;
+  animation: liveSwingRock 3.6s ease-in-out infinite;
+}
+
+.farm-scene-svg .live-breeze {
+  animation: liveWindPulse 2.9s ease-in-out infinite;
+}
+
+.farm-scene-svg .boost-speed {
+  animation-duration: 1.85s !important;
+}
+
+@keyframes liveWindSway {
+  0%, 100% { transform: skewX(-2.2deg) scaleY(1); }
+  50% { transform: skewX(2.4deg) scaleY(1.025); }
+}
+
+@keyframes liveSoftBreathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.028, 0.978); }
+}
+
+@keyframes liveReadyBob {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  50% { transform: translateY(-3.5px) scale(1.045, 1.03); }
+}
+
+@keyframes liveSwingRock {
+  0%, 100% { transform: rotate(-2.2deg); }
+  50% { transform: rotate(2.4deg); }
+}
+
+@keyframes liveWindPulse {
+  0%, 100% { transform: scale(1) rotate(-0.8deg); }
+  50% { transform: scale(1.022) rotate(0.9deg); }
+}
+
+.farm-scene-svg .iso-soil-img {
+  transition: filter 0.16s ease;
+}
+
+.farm-scene-svg .iso-soil-img.soil-wet {
+  filter: brightness(0.9) saturate(1.08);
+}
+
+.farm-scene-svg .iso-soil-img.soil-dry {
+  filter: brightness(1.14) saturate(0.76);
+}
+
+.farm-scene-svg .iso-plot.unlocked:hover .iso-soil-img {
+  filter: brightness(1.14) drop-shadow(0 0 6px rgba(255, 228, 120, 0.45));
 }
 
 .farm-scene-svg .iso-plot.next-unlock:hover {

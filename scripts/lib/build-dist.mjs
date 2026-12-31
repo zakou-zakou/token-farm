@@ -20,6 +20,7 @@ export async function buildDist({ rootDir, outDir = path.join(rootDir, 'dist'), 
     format: 'iife',
     target: ['es2022'],
     minify: true,
+    loader: { '.webp': 'dataurl' },
     define: buildDefines,
     write: false,
   });

@@ -16,6 +16,7 @@ import {
   defenseZombieSvg,
 } from './art.mjs';
 import { renderFarmSceneSvg } from './farm-scene.mjs';
+import { PROP_ART } from './farm-art-data.mjs';
 import { getDefenseEngine } from './defense.mjs';
 
 const APP_VERSION = typeof __TOKEN_FARM_VERSION__ === 'string' ? __TOKEN_FARM_VERSION__ : '3.3.0';
@@ -752,24 +753,13 @@ function renderPondSvg(snap) {
         <path d="M516 62 C510 54 512 44 516 41 C520 44 522 54 516 62Z" fill="#f7b8d8"/>
       </g>
       ${hasBridge ? `
-        <g opacity="0.88">
-          <path d="M185 26 Q300 0 415 26" stroke="#b57d47" stroke-width="11" fill="none" stroke-linecap="round"/>
-          <path d="M185 26 Q300 0 415 26" stroke="#d9a672" stroke-width="2" fill="none" stroke-dasharray="10 8"/>
-        </g>
+        <image href="${PROP_ART.bridge}" x="210" y="-8" width="180" height="106" preserveAspectRatio="xMidYMid meet" opacity="0.96"/>
       ` : ''}
       ${hasLantern ? `
-        <g transform="translate(32, 22)">
-          <path d="M0 10L10 3L20 10H0Z" fill="#637066"/>
-          <rect x="3" y="10" width="14" height="11" rx="1.5" fill="#f4ca6c" stroke="#536056" stroke-width="1.4"/>
-          <path d="M2 24H18M6 21V24M14 21V24" stroke="#536056" stroke-width="2"/>
-        </g>
+        <image href="${PROP_ART.lantern}" x="18" y="8" width="52" height="66" preserveAspectRatio="xMidYMid meet"/>
       ` : ''}
       ${hasKoinobori ? `
-        <g transform="translate(556, 16)">
-          <path d="M4 0V32" stroke="#d5e5e8" stroke-width="2"/>
-          <path d="M4 4H26L21 9L26 14H4Z" fill="#e65c44"/>
-          <path d="M4 16H22L18 20L22 24H4Z" fill="#52b2db"/>
-        </g>
+        <image href="${PROP_ART.koinobori}" x="528" y="6" width="60" height="72" preserveAspectRatio="xMidYMid meet"/>
       ` : ''}
       <!-- Rising oxygen bubbles -->
       <circle cx="240" cy="180" r="3" fill="rgba(255,255,255,0.48)">
@@ -2018,6 +2008,24 @@ document.addEventListener('click', (e) => {
       break;
   }
 });
+
+document.addEventListener('pointermove', (e) => {
+  const vp = e.target?.closest?.('.farm-scene-viewport');
+  if (!vp) return;
+  const r = vp.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return;
+  const nx = ((e.clientX - r.left) / r.width - 0.5) * 2;
+  const ny = ((e.clientY - r.top) / r.height - 0.5) * 2;
+  vp.style.setProperty('--px', nx.toFixed(3));
+  vp.style.setProperty('--py', ny.toFixed(3));
+});
+
+document.addEventListener('pointerleave', (e) => {
+  const vp = e.target?.closest?.('.farm-scene-viewport');
+  if (!vp) return;
+  vp.style.setProperty('--px', '0');
+  vp.style.setProperty('--py', '0');
+}, true);
 
 document.addEventListener('keydown', (e) => {
   if (isInputFocused()) return;
