@@ -40,6 +40,10 @@ export function uiIcon(name, size = 15, cls = '') {
     pause: '<rect x="6.5" y="5.5" width="3.8" height="13" rx="1" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.7"/><rect x="13.7" y="5.5" width="3.8" height="13" rx="1" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.7"/>',
     fast: '<path d="M4.5 6.5L11.5 12L4.5 17.5V6.5ZM12.5 6.5L19.5 12L12.5 17.5V6.5Z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/>',
     target: '<circle cx="12" cy="12" r="8" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>',
+    palette: '<path d="M12 3.5a8.5 8.5 0 1 0 0 17h1.4a2.4 2.4 0 0 0 1.7-4.1 1.6 1.6 0 0 1 1.1-2.7h1.3A3.5 3.5 0 0 0 21 10.2 6.8 6.8 0 0 0 12 3.5Z" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="8" cy="10" r="1.2" fill="currentColor"/><circle cx="11.5" cy="7.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="9" r="1.2" fill="currentColor"/><circle cx="8.5" cy="14.5" r="1.2" fill="currentColor"/>',
+    hand: '<path d="M9 11V5.5a1.3 1.3 0 0 1 2.6 0V10m0-3.5a1.3 1.3 0 0 1 2.6 0V10m0-2.5a1.3 1.3 0 0 1 2.6 0v5.5a5.5 5.5 0 0 1-5.5 5.5h-1A5.2 5.2 0 0 1 5.2 13.8l-1-3.2a1.3 1.3 0 0 1 2.3-1.1L9 11Z" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    move: '<path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+    box: '<path d="M4.5 8.5L12 4.5l7.5 4v7L12 19.5l-7.5-4v-7Z" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M4.5 8.5L12 12.5l7.5-4M12 12.5v7" stroke="currentColor" stroke-width="1.6"/>',
   };
   const body = paths[name] || paths.leaf;
   return `<svg class="ui-ico ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">${body}</svg>`;
@@ -250,8 +254,60 @@ export function decorSvg(decorId, size = 20) {
     bridge: '<path d="M3 16 Q12 8 21 16" stroke="#b87e48" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M6 14v5M12 12v7M18 14v5" stroke="#8f5d32" stroke-width="1.6"/>',
     koinobori: '<path d="M6 4v16" stroke="#7d8a7e" stroke-width="1.8" stroke-linecap="round"/><path d="M6 7h11l-2.5 2.5L17 12H6V7Z" fill="#e55a44"/><path d="M6 13h9l-2 2 2 2H6v-4Z" fill="#4aa0cc"/>',
     pavilion: '<path d="M4 10l8-5 8 5H4Z" fill="#5e876c"/><path d="M7 10v9M17 10v9M5 19h14" stroke="#8c633c" stroke-width="1.8" stroke-linecap="round"/>',
+    mailbox: '<path d="M12 13v7" stroke="#8a603a" stroke-width="2.2" stroke-linecap="round"/><path d="M6 9.5A3.5 3.5 0 0 1 9.5 6h5A3.5 3.5 0 0 1 18 9.5V13H6V9.5Z" fill="#d94e42" stroke="#8f2920" stroke-width="1.3"/><path d="M16 9V5.5h3" stroke="#f0c446" stroke-width="1.6" stroke-linecap="round"/>',
+    flowerbed: '<ellipse cx="12" cy="16" rx="8" ry="4" fill="#9ea398" stroke="#6d7369" stroke-width="1.2"/><circle cx="9" cy="13" r="3" fill="#7aa6eb"/><circle cx="15" cy="13" r="3" fill="#e68ab6"/><circle cx="12" cy="10.5" r="3.2" fill="#a28be8"/><circle cx="12" cy="10.5" r="1" fill="#fff5cc"/>',
+    haystack: '<path d="M4 18c0-6 3.5-10 8-10s8 4 8 10H4Z" fill="#e5b84b" stroke="#b0821e" stroke-width="1.3"/><path d="M7 14h10M6 17h12" stroke="#c79528" stroke-width="1.3" stroke-linecap="round"/><path d="M17 17l3-9" stroke="#8f5d32" stroke-width="1.6" stroke-linecap="round"/>',
+    doghouse: '<path d="M4 11l8-6 8 6v8H4v-8Z" fill="#c7884a" stroke="#7d4f22" stroke-width="1.4" stroke-linejoin="round"/><path d="M9 19v-5a3 3 0 0 1 6 0v5" fill="#4f331b"/><circle cx="12" cy="15" r="2.2" fill="#f0b660"/><circle cx="11.3" cy="14.7" r="0.6" fill="#21160d"/><circle cx="12.7" cy="14.7" r="0.6" fill="#21160d"/>',
+    swing: '<path d="M5 19L8 6h8l3 13" stroke="#99673a" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 6v9M14 6v9" stroke="#c9b08e" stroke-width="1.3"/><rect x="8.8" y="14.5" width="6.4" height="2" rx="0.8" fill="#c98040"/>',
+    windmill: '<path d="M9 19l1.5-9h3L15 19H9Z" fill="#e6dac3" stroke="#8c7a5e" stroke-width="1.3"/><path d="M12 10L5 5M12 10L19 5M12 10L5 15M12 10L19 15" stroke="#b56436" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="10" r="1.6" fill="#d94e3b"/>',
   };
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">${map[decorId] || map.pavilion}</svg>`;
+}
+
+export function skinPreviewSvg(slot, skinId, size = 34) {
+  let inner = '';
+  if (slot === 'house') {
+    if (skinId === 'redbrick') {
+      inner = '<polygon points="4,15 18,5 32,15" fill="#cc4c3b"/><rect x="7" y="15" width="22" height="14" rx="1.5" fill="#f3dfc1" stroke="#9c6a43" stroke-width="1.2"/><rect x="14" y="20" width="6" height="9" fill="#8f5430"/><rect x="22" y="18" width="4.5" height="4.5" fill="#ffe082"/>';
+    } else if (skinId === 'courtyard') {
+      inner = '<path d="M4 15L18 6l14 9H4Z" fill="#465866"/><rect x="7" y="15" width="22" height="14" fill="#edf0ec" stroke="#5b6973" stroke-width="1.2"/><circle cx="22" cy="21" r="3.2" fill="#d9a65b" stroke="#5b6973" stroke-width="1.1"/><rect x="10" y="20" width="5" height="9" fill="#6b513b"/>';
+    } else if (skinId === 'greenhouse') {
+      inner = '<path d="M6 16a12 10 0 0 1 24 0v13H6V16Z" fill="#bce6ea" stroke="#3c7d78" stroke-width="1.5"/><path d="M18 6v23M11 9v20M25 9v20M6 16h24" stroke="#4d9992" stroke-width="1.1"/><circle cx="13" cy="24" r="3" fill="#59b56a"/><circle cx="23" cy="23" r="3.4" fill="#4ca35d"/>';
+    } else {
+      inner = '<polygon points="4,16 18,6 32,16" fill="#c99a4a"/><rect x="8" y="16" width="20" height="13" rx="1.5" fill="#d9b27c" stroke="#8c6339" stroke-width="1.2"/><rect x="15" y="20" width="6" height="9" fill="#7d4f28"/><rect x="22" y="19" width="4" height="4" fill="#ffdf7d"/>';
+    }
+  } else if (slot === 'fence') {
+    if (skinId === 'white') {
+      inner = '<path d="M4 20h28M4 25h28" stroke="#d9e0dc" stroke-width="2.2"/><path d="M7 12l2-3 2 3v16H7V12ZM16 12l2-3 2 3v16h-4V12ZM25 12l2-3 2 3v16h-4V12Z" fill="#fbfcf9" stroke="#a6b3ab" stroke-width="1.1"/>';
+    } else if (skinId === 'bamboo') {
+      inner = '<path d="M4 18h28M4 24h28" stroke="#5ea86b" stroke-width="2.5"/><path d="M8 10v18M15 10v18M21 10v18M28 10v18" stroke="#3f874e" stroke-width="2.8" stroke-linecap="round"/><path d="M7 18h2M14 18h2M20 18h2M27 18h2" stroke="#d9b66c" stroke-width="2"/>';
+    } else if (skinId === 'wrought') {
+      inner = '<path d="M4 16h28M4 26h28" stroke="#3f474d" stroke-width="2"/><path d="M8 12v16M14 12v16M22 12v16M28 12v16" stroke="#3f474d" stroke-width="1.8"/><circle cx="8" cy="11" r="1.6" fill="#d9a841"/><circle cx="18" cy="14" r="2.2" fill="none" stroke="#d9a841" stroke-width="1.4"/><circle cx="28" cy="11" r="1.6" fill="#d9a841"/>';
+    } else {
+      inner = '<path d="M4 18h28M4 24h28" stroke="#b07c48" stroke-width="2.4"/><rect x="7" y="12" width="4" height="16" rx="1" fill="#9c693a"/><rect x="16" y="12" width="4" height="16" rx="1" fill="#9c693a"/><rect x="25" y="12" width="4" height="16" rx="1" fill="#9c693a"/>';
+    }
+  } else if (slot === 'backdrop') {
+    if (skinId === 'sakura') {
+      inner = '<rect x="3" y="4" width="30" height="28" rx="6" fill="#fde3ea"/><path d="M3 22 Q12 14 21 20 T33 18 V32 H3 Z" fill="#88c47a"/><circle cx="11" cy="14" r="5" fill="#f59ab6"/><circle cx="25" cy="13" r="4.5" fill="#f8b4c9"/>';
+    } else if (skinId === 'jiangnan') {
+      inner = '<rect x="3" y="4" width="30" height="28" rx="6" fill="#d8eaeb"/><path d="M3 20 Q11 10 19 18 T33 16 V32 H3 Z" fill="#6d9ea3"/><path d="M3 24 Q14 18 24 23 T33 22 V32 H3 Z" fill="#528a74"/>';
+    } else if (skinId === 'autumn') {
+      inner = '<rect x="3" y="4" width="30" height="28" rx="6" fill="#fce8c7"/><path d="M3 21 Q13 13 22 19 T33 17 V32 H3 Z" fill="#d68b38"/><path d="M3 25 Q16 20 33 24 V32 H3 Z" fill="#b39a44"/>';
+    } else {
+      inner = '<rect x="3" y="4" width="30" height="28" rx="6" fill="#cdebfa"/><path d="M3 21 Q12 13 21 19 T33 17 V32 H3 Z" fill="#6cb868"/><path d="M3 25 Q16 21 33 25 V32 H3 Z" fill="#539e55"/><circle cx="26" cy="10" r="3" fill="#ffd666"/>';
+    }
+  } else {
+    if (skinId === 'stone') {
+      inner = '<polygon points="8,12 18,6 28,12" fill="#5b6d6b"/><path d="M11 12v8M25 12v8" stroke="#7c5d3e" stroke-width="2"/><ellipse cx="18" cy="23" rx="9" ry="5" fill="#8f9c96" stroke="#5b6661" stroke-width="1.3"/><ellipse cx="18" cy="22" rx="6" ry="2.6" fill="#3a92b8"/>';
+    } else if (skinId === 'waterwheel') {
+      inner = '<circle cx="18" cy="18" r="9" fill="none" stroke="#8f6034" stroke-width="2.2"/><path d="M18 9v18M9 18h18M12 12l12 12M24 12L12 24" stroke="#6ea868" stroke-width="1.6"/><ellipse cx="18" cy="28" rx="10" ry="3" fill="#46a3cc"/>';
+    } else if (skinId === 'fountain') {
+      inner = '<ellipse cx="18" cy="27" rx="11" ry="4" fill="#d9e2df" stroke="#8a9995" stroke-width="1.3"/><ellipse cx="18" cy="26" rx="8" ry="2.4" fill="#4cb5e0"/><rect x="16" y="15" width="4" height="10" fill="#e6ecea"/><path d="M18 14 Q12 8 10 22M18 14 Q24 8 26 22" stroke="#8ce3ff" stroke-width="1.8" fill="none" stroke-linecap="round"/>';
+    } else {
+      inner = '<rect x="10" y="18" width="16" height="10" rx="2" fill="#b57e4a" stroke="#734b26" stroke-width="1.3"/><path d="M13 18V10l5-3 5 3v8" stroke="#855830" stroke-width="1.8" fill="none"/><ellipse cx="18" cy="19" rx="6.5" ry="2.2" fill="#46a3cc"/>';
+    }
+  }
+  return `<svg class="skin-thumb" width="${size}" height="${size}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${inner}</svg>`;
 }
 
 // Bespoke vector icons for Lawn Defense (PvZ) plant cards & zombie codex (ZERO emojis)

@@ -11,9 +11,11 @@ import {
   fishInnerGroup,
   eventSvg,
   decorSvg,
+  skinPreviewSvg,
   defensePlantSvg,
   defenseZombieSvg,
 } from './art.mjs';
+import { renderFarmSceneSvg } from './farm-scene.mjs';
 import { getDefenseEngine } from './defense.mjs';
 
 const APP_VERSION = typeof __TOKEN_FARM_VERSION__ === 'string' ? __TOKEN_FARM_VERSION__ : '3.3.0';
@@ -39,9 +41,15 @@ function readTabFromLocation() {
 
 const uiState = {
   snap: null,
-  tab: 'farm', // 'farm' | 'pond' | 'market' | 'mastery'
+  tab: 'farm', // 'farm' | 'pond' | 'defense' | 'market' | 'mastery'
   selectedCrop: 'bokchoy',
   selectedFish: 'shrimp',
+  selectedPlotId: 1,
+  farmTool: 'smart', // 'smart' | 'plant' | 'water' | 'pond_water' | 'tend' | 'harvest'
+  decorateMode: false,
+  decorateSubTab: 'props', // 'props' | 'skins'
+  decorateSkinSlot: 'house',
+  selectedDecorId: null,
   showWaterShop: false,
   bossMode: false,
   theme: 'light',
@@ -403,14 +411,192 @@ function renderWaterDrawer(snap) {
   `;
 }
 
+function isDarkTheme() {
+  return (
+    uiState.theme === 'dark' ||
+    document.documentElement.dataset.theme === 'dark' ||
+    document.documentElement.classList.contains('dark')
+  );
+}
+
+function renderDecorateWorkshop(snap) {
+  const res = snap.resources;
+  const decors = snap.decorations || [];
+  const slots = snap.farmStyle?.slots || [];
+  const spotLabelMap = Object.fromEntries((snap.farmStyle?.spots || []).map((s) => [s.id, s.label]));
+  const ownedCount = decors.filter((d) => d.owned).length;
+  const placedCount = decors.filter((d) => d.placedSpot).length;
+  const selectedDecor = uiState.selectedDecorId
+    ? decors.find((d) => d.id === uiState.selectedDecorId) || null
+    : null;
+  const activeSlotObj = slots.find((s) => s.slot === uiState.decorateSkinSlot) || slots[0] || null;
+
+  return `
+    <div class="decor-workshop">
+      <div class="decor-ws-head">
+        <div class="decor-ws-tabs">
+          <button class="btn btn-xs ${uiState.decorateSubTab === 'props' ? 'primary' : ''}" data-act="set_decor_subtab" data-sub="props">
+            ${uiIcon('decor', 13)} 庭院摆件 (${placedCount}/${ownedCount} 已摆 · 共 ${decors.length} 款)
+          </button>
+          <button class="btn btn-xs ${uiState.decorateSubTab === 'skins' ? 'primary' : ''}" data-act="set_decor_subtab" data-sub="skins">
+            ${uiIcon('palette', 13)} 场景换装 (农舍 / 围栏 / 远景 / 水井)
+          </button>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          ${uiState.decorateSubTab === 'props' && ownedCount > 0 ? `
+            <button class="btn btn-xs" data-act="auto_arrange_decors" title="按景观层次自动摆放所有已购摆件">${uiIcon('sparkle', 12)} 一键摆景</button>
+          ` : ''}
+          <button class="btn btn-xs" data-act="toggle_decorate_mode">完成装修</button>
+        </div>
+      </div>
+
+      ${uiState.decorateSubTab === 'props' ? `
+        <div class="decor-ws-hint">
+          ${selectedDecor
+            ? `已选中「<strong>${esc(selectedDecor.name)}</strong>」${selectedDecor.placedSpot ? `（当前在${esc(spotLabelMap[selectedDecor.placedSpot] || '')}）` : '（在背包中）'} — 点击上方农场中的彩色光圈即可摆放或互换位置`
+            : '点选下方任意已购摆件（或直接点上方院子里已摆的摆件），再点闪烁光圈即可自由摆放与移动位置。所有装扮均为纯视觉，零数值膨胀。'}
+          ${selectedDecor && selectedDecor.placedSpot ? `
+            <button class="btn btn-xs" style="margin-left:8px;" data-act="remove_decor" data-decor="${esc(selectedDecor.id)}">${uiIcon('box', 12)} 收回背包</button>
+          ` : ''}
+        </div>
+        <div class="decor-prop-grid">
+          ${decors.map((d) => {
+            const isSel = uiState.selectedDecorId === d.id;
+            const spotName = d.placedSpot ? spotLabelMap[d.placedSpot] || '已摆放' : '';
+            return `
+              <div class="decor-prop-card ${d.owned ? 'owned' : ''} ${isSel ? 'selected' : ''}">
+                <div class="decor-prop-top">
+                  <span class="decor-prop-icon">${decorSvg(d.id, 24)}</span>
+                  <div style="flex:1;min-width:0;">
+                    <div class="decor-prop-name">${esc(d.name)}</div>
+                    <div class="decor-prop-desc">${esc(d.desc)}</div>
+                  </div>
+                </div>
+                <div class="decor-prop-foot">
+                  ${d.owned ? `
+                    <span class="decor-status-tag ${d.placedSpot ? 'placed' : ''}">${d.placedSpot ? `在${esc(spotName)}` : '在背包'}</span>
+                    <div style="display:flex;gap:4px;">
+                      <button class="btn btn-xs ${isSel ? 'primary' : ''}" data-act="pick_decor" data-id="${esc(d.id)}">
+                        ${isSel ? '点光圈放置' : d.placedSpot ? '移动' : '摆放'}
+                      </button>
+                      ${d.placedSpot ? `<button class="btn btn-xs" data-act="remove_decor" data-decor="${esc(d.id)}">收纳</button>` : ''}
+                    </div>
+                  ` : `
+                    <span class="decor-status-tag">${d.zone === 'pond' ? '水上专景' : '庭院摆件'}</span>
+                    <button class="btn btn-xs gold-btn" data-act="buy_decor" data-id="${esc(d.id)}" ${res.coins < d.costCoins ? 'disabled' : ''}>
+                      ${uiIcon('coin', 11)} ${d.costCoins} 币添置
+                    </button>
+                  `}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : `
+        <div class="skin-slot-bar">
+          ${slots.map((s) => `
+            <button class="btn btn-xs ${uiState.decorateSkinSlot === s.slot ? 'primary' : ''}" data-act="select_skin_slot" data-slot="${esc(s.slot)}">
+              ${esc(s.label)}
+            </button>
+          `).join('')}
+        </div>
+        ${activeSlotObj ? `
+          <div class="decor-prop-grid">
+            ${activeSlotObj.skins.map((sk) => `
+              <div class="decor-prop-card ${sk.owned ? 'owned' : ''} ${sk.equipped ? 'selected' : ''}">
+                <div class="decor-prop-top">
+                  <span class="decor-prop-icon">${skinPreviewSvg(activeSlotObj.slot, sk.id, 34)}</span>
+                  <div style="flex:1;min-width:0;">
+                    <div class="decor-prop-name">${esc(sk.name)}</div>
+                    <div class="decor-prop-desc">${esc(sk.desc)}</div>
+                  </div>
+                </div>
+                <div class="decor-prop-foot">
+                  ${sk.equipped
+                    ? `<span class="decor-status-tag placed">使用中</span>`
+                    : sk.owned
+                      ? `<span class="decor-status-tag">已拥有</span><button class="btn btn-xs primary" data-act="equip_skin" data-slot="${esc(activeSlotObj.slot)}" data-skin="${esc(sk.id)}">立即换装</button>`
+                      : `<span class="decor-status-tag">纯视觉换装</span><button class="btn btn-xs gold-btn" data-act="buy_skin" data-slot="${esc(activeSlotObj.slot)}" data-skin="${esc(sk.id)}" ${res.coins < sk.costCoins ? 'disabled' : ''}>${uiIcon('coin', 11)} ${sk.costCoins} 币换装</button>`}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      `}
+    </div>
+  `;
+}
+
+function renderSelectedPlotHud(snap, cropMap) {
+  const res = snap.resources;
+  const plots = snap.plots || [];
+  let plot = plots.find((p) => p.id === uiState.selectedPlotId) || plots.find((p) => p.unlocked) || plots[0];
+  if (!plot) return '';
+
+  if (!plot.unlocked) {
+    const isNext = plot.id === snap.nextPlotId;
+    return `
+      <div class="plot-inspector">
+        <div class="plot-insp-main">
+          <strong>第 ${plot.id} 块待垦草地</strong>
+          <span class="muted-note">${isNext ? `消耗 ${plot.unlockCost} 能量即可开垦为新农田` : '请先按顺序开垦前一块土地'}</span>
+        </div>
+        <div class="plot-insp-actions">
+          ${isNext ? `<button class="btn btn-xs token-btn" data-act="buy_plot" ${res.tokenEnergy < plot.unlockCost ? 'disabled' : ''}>${uiIcon('bolt', 12)} ${plot.unlockCost} 能量开垦</button>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  const vis = getPlotVisual(plot, cropMap);
+  const xpPct = plot.xpReq > 0 ? Math.min(100, Math.round((plot.xp / plot.xpReq) * 100)) : 100;
+  const tierName = plot.level >= 10 ? '金边御田' : plot.level >= 7 ? '沃野黑土' : plot.level >= 4 ? '青石肥田' : '经典良田';
+  const thinkingOn = Boolean(snap.thinking?.active);
+  const isGrowingBoost = thinkingOn && plot.cropId && !plot.ready;
+
+  return `
+    <div class="plot-inspector" data-insp-plot="${plot.id}">
+      <div class="plot-insp-main">
+        <div class="plot-insp-title">
+          <strong>#${plot.id} ${tierName}</strong>
+          <span class="lv-pill ${plot.isLagging ? 'lag' : ''}" title="加速+${plot.speedBonusPct}% · 精品+${plot.qualityBonusPct}%">Lv.${plot.level}${plot.isLagging ? ' 扶持' : ''}</span>
+          <span class="plot-insp-crop" data-insp-sub="${plot.id}">${esc(vis.label)} · ${esc(vis.sub)}${isGrowingBoost ? ' · 1.5x' : ''}</span>
+        </div>
+        <div class="plot-insp-meta num">
+          <span>${uiIcon('drop', 11)} 湿度 ${Math.round(plot.moisture)}%</span>
+          <span>地力 ${plot.soilFreshness}%</span>
+          <span>地块 XP ${plot.level >= 10 ? 'MAX' : `${xpPct}%`}</span>
+          <span>加速 +${plot.speedBonusPct}% · 精品 +${plot.qualityBonusPct}%</span>
+        </div>
+      </div>
+      <div class="plot-insp-actions">
+        ${!plot.cropId ? `<button class="btn btn-xs primary" data-act="plant" data-plot="${plot.id}">${uiIcon('leaf', 12)} 播 ${esc(cropMap[uiState.selectedCrop]?.name || '')}</button>` : ''}
+        ${plot.ready ? `<button class="btn btn-xs primary" data-act="harvest_plot" data-plot="${plot.id}">${uiIcon('basket', 12)} 收获</button>` : ''}
+        <button class="btn btn-xs" data-act="water_plot" data-plot="${plot.id}" ${plot.moisture >= 95 || res.water <= 0 ? 'disabled' : ''}>${uiIcon('drop', 11)} 浇水</button>
+        ${res.pondWater > 0 ? `<button class="btn btn-xs" data-act="water_plot" data-plot="${plot.id}" data-pond="1" ${plot.moisture >= 95 ? 'disabled' : ''} title="富氧塘水：补湿 + 7 地块经验">${uiIcon('bubble', 11)} 肥田</button>` : ''}
+        ${plot.level < 10 ? `<button class="btn btn-xs" data-act="tend_plot" data-plot="${plot.id}" ${plot.tendCooldownLeft > 0 || res.coins < 18 ? 'disabled' : ''} title="18 币松土：恢复地力 + 16 地块经验">${uiIcon('shovel', 11)} ${plot.tendCooldownLeft > 0 ? `${plot.tendCooldownLeft}s` : '松土'}</button>` : ''}
+      </div>
+    </div>
+  `;
+}
+
 function renderFarmTab(snap) {
   const cropMap = Object.fromEntries(snap.crops.map((c) => [c.id, c]));
   const h = snap.harmony;
   const res = snap.resources;
   const readyCount = snap.plots.filter((p) => p.ready).length;
   const dryCount = snap.plots.filter((p) => p.unlocked && p.moisture < 75).length;
-  const ownedDecors = snap.decorations.filter((d) => d.owned);
   const thinkingOn = Boolean(snap.thinking?.active);
+  const placedCount = (snap.decorations || []).filter((d) => d.placedSpot).length;
+
+  const tools = [
+    { id: 'smart', icon: 'hand', label: '智能点地' },
+    { id: 'plant', icon: 'leaf', label: '播种' },
+    { id: 'water', icon: 'drop', label: '浇水' },
+    { id: 'pond_water', icon: 'bubble', label: `肥田(${res.pondWater})` },
+    { id: 'tend', icon: 'shovel', label: '松土(18币)' },
+    { id: 'harvest', icon: 'basket', label: '收获' },
+  ];
 
   return `
     <div class="harmony-bar">
@@ -430,25 +616,58 @@ function renderFarmTab(snap) {
       </div>
     </div>
 
-    <div class="toolbar">
-      <button class="btn water-btn" data-act="toggle_water_shop">${uiIcon('drop', 14)} 买水 (${res.water}/${res.tankCap})</button>
-      <button class="btn" data-act="water_all" ${dryCount === 0 || res.water <= 0 ? 'disabled' : ''}>${uiIcon('drop', 14)} 一键浇水${dryCount > 0 ? ` (${dryCount})` : ''}</button>
-      <button class="btn ${readyCount > 0 ? 'primary' : ''}" data-act="harvest_all" ${readyCount === 0 ? 'disabled' : ''}>${uiIcon('basket', 14)} 一键收获${readyCount > 0 ? ` (${readyCount})` : ''}</button>
-      <button class="btn" data-act="pump_well" data-well-btn="1" ${res.wellCooldownLeft > 0 || res.water >= res.tankCap ? 'disabled' : ''}>
-        ${uiIcon('well', 14)} 打井${res.wellCooldownLeft > 0 ? ` (${res.wellCooldownLeft}s)` : ' +2水'}
-      </button>
-      ${snap.nextPlotCost ? `
-        <button class="btn token-btn" data-act="buy_plot" ${res.tokenEnergy < snap.nextPlotCost ? 'disabled' : ''}>
-          ${uiIcon('land', 14)} 开垦第 ${snap.nextPlotId} 块地 (${snap.nextPlotCost} 能量)
-        </button>
-      ` : ''}
+    <div class="farm-stage-shell ${uiState.decorateMode ? 'decorate-ring' : ''}">
+      <div class="farm-stage-hud">
+        <div class="stage-hud-left">
+          <span class="stage-pill">${uiIcon(snap.weather.iconKey || 'sun', 12)} ${esc(snap.weather.name)}</span>
+          ${thinkingOn ? `<span class="stage-pill think">${uiIcon('brain', 12)} 1.50x 思考加速中</span>` : ''}
+          ${uiState.decorateMode ? `<span class="stage-pill decor">${uiIcon('palette', 12)} 装修模式 · 点光圈摆件</span>` : ''}
+        </div>
+        <div class="stage-hud-right">
+          <button class="stage-btn" data-act="toggle_water_shop">${uiIcon('drop', 12)} 买水 (${res.water}/${res.tankCap})</button>
+          <button class="stage-btn" data-act="water_all" ${dryCount === 0 || res.water <= 0 ? 'disabled' : ''}>${uiIcon('drop', 12)} 全浇${dryCount > 0 ? `(${dryCount})` : ''}</button>
+          <button class="stage-btn ${readyCount > 0 ? 'primary' : ''}" data-act="harvest_all" ${readyCount === 0 ? 'disabled' : ''}>${uiIcon('basket', 12)} 全收${readyCount > 0 ? `(${readyCount})` : ''}</button>
+          <button class="stage-btn ${uiState.decorateMode ? 'decor-on' : ''}" data-act="toggle_decorate_mode">
+            ${uiIcon('palette', 12)} ${uiState.decorateMode ? '退出装修' : `装修庭院${placedCount > 0 ? ` (${placedCount})` : ''}`}
+          </button>
+        </div>
+      </div>
+
+      <div class="farm-scene-viewport">
+        ${renderFarmSceneSvg(snap, {
+          selectedPlotId: uiState.selectedPlotId,
+          activeTool: uiState.farmTool,
+          decorateMode: uiState.decorateMode,
+          selectedDecorId: uiState.selectedDecorId,
+          isDark: isDarkTheme(),
+        })}
+      </div>
+
+      <div class="farm-tool-dock">
+        <div class="tool-dock-group">
+          ${tools.map((t) => `
+            <button class="tool-pill ${!uiState.decorateMode && uiState.farmTool === t.id ? 'active' : ''}"
+                    data-act="select_farm_tool" data-tool="${t.id}">
+              ${uiIcon(t.icon, 13)} <span>${t.label}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div class="tool-dock-right">
+          ${snap.nextPlotCost ? `
+            <button class="btn btn-xs token-btn" data-act="buy_plot" ${res.tokenEnergy < snap.nextPlotCost ? 'disabled' : ''}>
+              ${uiIcon('land', 12)} 开垦 #${snap.nextPlotId} (${snap.nextPlotCost}能)
+            </button>
+          ` : '<span class="harmony-badge">12 块良田全满</span>'}
+        </div>
+      </div>
     </div>
 
     ${uiState.showWaterShop ? renderWaterDrawer(snap) : ''}
+    ${uiState.decorateMode ? renderDecorateWorkshop(snap) : renderSelectedPlotHud(snap, cropMap)}
 
     <div class="picker-section">
       <div class="picker-header">
-        <span>${uiIcon('leaf', 13)} 选择种子（点空田一键播种；无库存自动扣农庄币）</span>
+        <span>${uiIcon('leaf', 13)} 种子袋（选中后直接点上方 2.5D 空地播种；无库存自动扣农庄币）</span>
         <span>全品种净利均等 ~4.5 币/分 · 轮作 +25% XP</span>
       </div>
       <div class="picker-strip">
@@ -469,72 +688,6 @@ function renderFarmTab(snap) {
           </button>
         `).join('')}
       </div>
-    </div>
-
-    ${ownedDecors.length ? `
-      <div class="decor-strip">
-        ${ownedDecors.map((d) => `<span class="decor-badge" title="${esc(d.desc)}">${decorSvg(d.id, 16)} ${esc(d.name)}</span>`).join('')}
-      </div>
-    ` : ''}
-
-    <div class="farm-grid">
-      ${snap.plots.map((p) => {
-        if (!p.unlocked) {
-          const isNext = p.id === snap.nextPlotId;
-          return `
-            <div class="plot-card locked">
-              <div style="color:var(--text-faint)">${uiIcon(isNext ? 'land' : 'lock', 24)}</div>
-              <div style="font-weight:700;font-size:12px;">第 ${p.id} 块待垦地</div>
-              ${isNext ? `
-                <button class="btn btn-xs token-btn" data-act="buy_plot" ${res.tokenEnergy < p.unlockCost ? 'disabled' : ''}>
-                  ${uiIcon('bolt', 12)} ${p.unlockCost} 能量开垦
-                </button>
-              ` : `<div style="font-size:10.5px;color:var(--text-faint);">需先开垦前一块</div>`}
-            </div>
-          `;
-        }
-
-        const vis = getPlotVisual(p, cropMap);
-        const xpPct = p.xpReq > 0 ? Math.min(100, Math.round((p.xp / p.xpReq) * 100)) : 100;
-        const dry = p.moisture < 25;
-        const evLabel = p.event ? (p.event.type === 'ladybug' ? '捉瓢虫' : p.event.type === 'weed' ? '拔杂草' : '收晨露') : '';
-        const stageClickAction = p.ready ? 'harvest_plot' : !p.cropId ? 'plant' : 'water_plot';
-        const isGrowingBoost = thinkingOn && p.cropId && !p.ready;
-
-        return `
-          <div class="plot-card unlocked ${p.ready ? 'ready' : ''} ${isGrowingBoost ? 'thinking-glow' : ''}">
-            <div class="plot-head">
-              <span>#${p.id} ${p.soilFreshness < 100 ? `<span style="color:var(--coral)">地力 ${p.soilFreshness}%</span>` : '肥土'}</span>
-              <span class="lv-pill ${p.isLagging ? 'lag' : ''}" title="加速+${p.speedBonusPct}% · 精品+${p.qualityBonusPct}%">
-                Lv.${p.level}${p.isLagging ? ' 扶持' : ''}
-              </span>
-            </div>
-
-            <div class="soil-stage ${dry ? 'dry' : ''} ${!p.cropId ? 'empty' : ''}"
-                 data-act="${stageClickAction}" data-plot="${p.id}">
-              ${p.event ? `<button class="event-bubble" data-act="clear_event" data-plot="${p.id}">${eventSvg(p.event.type, 15)} ${evLabel}</button>` : ''}
-              <div class="crop-art-wrap ${vis.animCls}">
-                ${cropSvg(p.cropId || 'bokchoy', vis.stage, p.ready, 50)}
-              </div>
-              <div class="stage-label">${esc(vis.label)}</div>
-              <div class="stage-sub num" data-plot-sub="${p.id}">${esc(vis.sub)}${isGrowingBoost ? ' · 1.5x' : ''}</div>
-            </div>
-
-            <div class="plot-foot">
-              <div class="moisture-row num">
-                <span>${uiIcon('drop', 11)} ${Math.round(p.moisture)}%</span>
-                <div class="progress-track" style="flex:1"><div class="progress-fill water" style="width:${Math.round(p.moisture)}%"></div></div>
-                <span>XP ${p.level >= 10 ? 'MAX' : `${xpPct}%`}</span>
-              </div>
-              <div class="plot-actions">
-                <button class="btn-xs" data-act="water_plot" data-plot="${p.id}" ${p.moisture >= 95 || res.water <= 0 ? 'disabled' : ''}>${uiIcon('drop', 11)} 浇水</button>
-                ${res.pondWater > 0 ? `<button class="btn-xs" data-act="water_plot" data-plot="${p.id}" data-pond="1" ${p.moisture >= 95 ? 'disabled' : ''} title="富氧塘水：补湿 + 7 地块经验">${uiIcon('bubble', 11)} 肥田</button>` : ''}
-                ${p.level < 10 ? `<button class="btn-xs" data-act="tend_plot" data-plot="${p.id}" ${p.tendCooldownLeft > 0 || res.coins < 18 ? 'disabled' : ''} title="18 币松土：恢复地力 + 16 地块经验">${uiIcon('shovel', 11)} ${p.tendCooldownLeft > 0 ? `${p.tendCooldownLeft}s` : '松土'}</button>` : ''}
-              </div>
-            </div>
-          </div>
-        `;
-      }).join('')}
     </div>
   `;
 }
@@ -840,7 +993,8 @@ function renderMarketTab(snap) {
 
     <div class="section-card">
       <div class="section-head">
-        <span class="section-title">${uiIcon('decor', 15)} 田园风物摆件（零数值膨胀 · 纯视觉装扮）</span>
+        <span class="section-title">${uiIcon('decor', 15)} 田园风物摆件与场景装扮（零数值膨胀 · 可直接装进 2.5D 农场）</span>
+        <button class="btn btn-xs primary" data-act="open_decorate_studio">${uiIcon('palette', 12)} 去庭院装修摆放</button>
       </div>
       <div class="shop-grid">
         ${snap.decorations.map((d) => `
@@ -850,8 +1004,11 @@ function renderMarketTab(snap) {
               <div class="shop-card-desc">${esc(d.desc)}</div>
             </div>
             ${d.owned
-              ? `<span class="harmony-badge" style="align-self:flex-start;">已摆放在农庄</span>`
-              : `<button class="btn btn-xs gold-btn" data-act="buy_decor" data-id="${esc(d.id)}" ${snap.resources.coins < d.costCoins ? 'disabled' : ''}>${uiIcon('coin', 12)} ${d.costCoins} 币添置</button>`}
+              ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                   <span class="harmony-badge">${d.placedSpot ? '已摆入庭院' : '在装修背包'}</span>
+                   <button class="btn btn-xs" data-act="open_decorate_studio" data-decor="${esc(d.id)}">调整位置</button>
+                 </div>`
+              : `<button class="btn btn-xs gold-btn" data-act="buy_decor" data-id="${esc(d.id)}" ${snap.resources.coins < d.costCoins ? 'disabled' : ''}>${uiIcon('coin', 12)} ${d.costCoins} 币添置并摆放</button>`}
           </div>
         `).join('')}
       </div>
@@ -1540,6 +1697,137 @@ document.addEventListener('click', (e) => {
     render();
     return;
   }
+  if (act === 'toggle_decorate_mode') {
+    uiState.decorateMode = !uiState.decorateMode;
+    if (!uiState.decorateMode) uiState.selectedDecorId = null;
+    render();
+    return;
+  }
+  if (act === 'open_decorate_studio') {
+    uiState.tab = 'farm';
+    uiState.decorateMode = true;
+    uiState.decorateSubTab = 'props';
+    uiState.selectedDecorId = btn.dataset.decor || null;
+    render();
+    return;
+  }
+  if (act === 'set_decor_subtab') {
+    uiState.decorateSubTab = btn.dataset.sub === 'skins' ? 'skins' : 'props';
+    if (uiState.decorateSubTab === 'skins') uiState.selectedDecorId = null;
+    render();
+    return;
+  }
+  if (act === 'select_skin_slot') {
+    uiState.decorateSkinSlot = btn.dataset.slot || 'house';
+    render();
+    return;
+  }
+  if (act === 'pick_decor') {
+    const id = btn.dataset.id;
+    uiState.selectedDecorId = uiState.selectedDecorId === id ? null : id;
+    render();
+    return;
+  }
+  if (act === 'scene_decor_click') {
+    e.stopPropagation();
+    const decorId = btn.dataset.decor;
+    const spotId = btn.dataset.spot;
+    if (!uiState.decorateMode) return;
+    if (uiState.selectedDecorId && uiState.selectedDecorId !== decorId) {
+      const targetDecor = uiState.selectedDecorId;
+      uiState.selectedDecorId = null;
+      doAction('place_decor', { decorId: targetDecor, spotId });
+      return;
+    }
+    uiState.selectedDecorId = uiState.selectedDecorId === decorId ? null : decorId;
+    render();
+    return;
+  }
+  if (act === 'scene_spot_click') {
+    e.stopPropagation();
+    if (!uiState.decorateMode) return;
+    const spotId = btn.dataset.spot;
+    const spot = (uiState.snap?.farmStyle?.spots || []).find((s) => s.id === spotId);
+    if (uiState.selectedDecorId) {
+      const decorId = uiState.selectedDecorId;
+      uiState.selectedDecorId = null;
+      doAction('place_decor', { decorId, spotId });
+      return;
+    }
+    if (spot && spot.decorId) {
+      uiState.selectedDecorId = spot.decorId;
+      render();
+      return;
+    }
+    showToast('先在下方装修面板点选一件已购摆件，再点院子光圈即可摆放', true);
+    render();
+    return;
+  }
+  if (act === 'select_farm_tool') {
+    uiState.decorateMode = false;
+    uiState.selectedDecorId = null;
+    uiState.farmTool = btn.dataset.tool || 'smart';
+    render();
+    return;
+  }
+  if (act === 'select_plot') {
+    uiState.selectedPlotId = Number(btn.dataset.plot) || 1;
+    render();
+    return;
+  }
+  if (act === 'scene_plot_click') {
+    const plotId = Number(btn.dataset.plot);
+    uiState.selectedPlotId = plotId;
+    if (uiState.decorateMode) {
+      render();
+      return;
+    }
+    const plot = (uiState.snap?.plots || []).find((p) => p.id === plotId);
+    if (!plot || !plot.unlocked) {
+      render();
+      return;
+    }
+    const tool = uiState.farmTool || 'smart';
+    if (tool === 'plant') {
+      if (!plot.cropId) {
+        doAction('plant', { plotId, cropId: uiState.selectedCrop });
+      } else {
+        render();
+      }
+      return;
+    }
+    if (tool === 'water') {
+      doAction('water_plot', { plotId, usePondWater: false });
+      return;
+    }
+    if (tool === 'pond_water') {
+      doAction('water_plot', { plotId, usePondWater: true });
+      return;
+    }
+    if (tool === 'tend') {
+      doAction('tend_plot', { plotId });
+      return;
+    }
+    if (tool === 'harvest') {
+      if (plot.ready) {
+        doAction('harvest_plot', { plotId });
+      } else {
+        render();
+      }
+      return;
+    }
+    // Classic smart one-click mode
+    if (plot.ready) {
+      doAction('harvest_plot', { plotId });
+    } else if (!plot.cropId) {
+      doAction('plant', { plotId, cropId: uiState.selectedCrop });
+    } else if (plot.moisture < 75 && (uiState.snap?.resources?.water || 0) > 0) {
+      doAction('water_plot', { plotId, usePondWater: false });
+    } else {
+      render();
+    }
+    return;
+  }
   if (act === 'select_crop') {
     uiState.selectedCrop = btn.dataset.id;
     render();
@@ -1714,6 +2002,20 @@ document.addEventListener('click', (e) => {
     case 'buy_decor':
       doAction('buy_decor', { decorId: btn.dataset.id });
       break;
+    case 'remove_decor':
+      uiState.selectedDecorId = null;
+      doAction('remove_decor', { decorId: btn.dataset.decor, spotId: btn.dataset.spot });
+      break;
+    case 'auto_arrange_decors':
+      uiState.selectedDecorId = null;
+      doAction('auto_arrange_decors', {});
+      break;
+    case 'buy_skin':
+      doAction('buy_skin', { slot: btn.dataset.slot, skinId: btn.dataset.skin });
+      break;
+    case 'equip_skin':
+      doAction('equip_skin', { slot: btn.dataset.slot, skinId: btn.dataset.skin });
+      break;
   }
 });
 
@@ -1752,6 +2054,15 @@ setInterval(() => {
         wellBtn.disabled = false;
       }
     }
+    const sceneWellEl = document.querySelector('[data-scene-well-label="1"]');
+    if (sceneWellEl) {
+      sceneWellEl.textContent = snap.resources.wellCooldownLeft > 0
+        ? `井 ${snap.resources.wellCooldownLeft}s`
+        : snap.resources.water >= snap.resources.tankCap
+          ? '水满'
+          : '打井 +2水';
+    }
+    if (snap.resources.wellCooldownLeft === 0) needFullRender = true;
   }
 
   for (const p of snap.plots) {
@@ -1776,6 +2087,15 @@ setInterval(() => {
         const subEl = document.querySelector(`[data-plot-sub="${p.id}"]`);
         if (subEl) {
           subEl.textContent = `${p.pct}% · 剩 ${fmtSec(p.growNeedSec - p.progressSec)}${thinkingMult > 1 ? ' · 1.5x' : ''}`;
+        }
+        const sceneSubEl = document.querySelector(`[data-scene-plot-sub="${p.id}"]`);
+        if (sceneSubEl) {
+          sceneSubEl.textContent = `${p.pct}% · ${fmtSec(p.growNeedSec - p.progressSec)}`;
+        }
+        const inspSubEl = document.querySelector(`[data-insp-sub="${p.id}"]`);
+        if (inspSubEl) {
+          const cropName = snap.crops.find((c) => c.id === p.cropId)?.name || '';
+          inspSubEl.textContent = `${cropName} · ${p.pct}% · 剩 ${fmtSec(p.growNeedSec - p.progressSec)}${thinkingMult > 1 ? ' · 1.5x' : ''}`;
         }
       }
     }
@@ -1824,6 +2144,7 @@ window.addEventListener('focus', () => {
 function applyHostContext(ctx) {
   if (!ctx) return;
   if (ctx.theme) {
+    uiState.theme = ctx.theme;
     applyDocumentTheme(ctx.theme);
     document.documentElement.dataset.theme = ctx.theme;
   }

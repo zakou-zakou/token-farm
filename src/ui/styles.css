@@ -1521,3 +1521,339 @@ input:focus, select:focus {
 .pvz-codex-card.locked {
   opacity: 0.72;
 }
+
+/* 2.5D Isometric Classic QQ-Farm Scene & Dual-Track Decorate Studio */
+.farm-stage-shell {
+  background: var(--bg-card);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin-bottom: 10px;
+  box-shadow: 0 4px 16px rgba(24, 38, 26, 0.08);
+}
+
+.farm-stage-shell.decorate-ring {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px var(--gold-soft), 0 6px 18px rgba(24, 38, 26, 0.12);
+}
+
+.farm-stage-hud {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  background: var(--bg-soft);
+  border-bottom: 1px solid var(--border);
+}
+
+.stage-hud-left,
+.stage-hud-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.stage-pill.think {
+  background: var(--think-soft);
+  border-color: var(--think);
+  color: var(--think);
+}
+
+.stage-pill.decor {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.stage-btn {
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stage-btn:hover:not(:disabled) {
+  border-color: var(--sage);
+  background: var(--sage-soft);
+}
+
+.stage-btn.primary {
+  background: var(--sage);
+  border-color: var(--sage);
+  color: #fff;
+}
+
+.stage-btn.decor-on {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #1f1706;
+}
+
+.farm-scene-viewport {
+  width: 100%;
+  line-height: 0;
+  background: var(--bg-soft);
+  user-select: none;
+}
+
+.farm-scene-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 960 / 468;
+}
+
+.farm-scene-svg .clickable {
+  cursor: pointer;
+}
+
+.farm-scene-svg .crop-art-wrap {
+  transform-box: fill-box;
+  transform-origin: 50% 88%;
+}
+
+.farm-scene-svg .iso-plot.unlocked:hover .iso-soil-top {
+  filter: brightness(1.13);
+}
+
+.farm-scene-svg .iso-plot.next-unlock:hover {
+  filter: brightness(1.08);
+}
+
+.farm-scene-svg .scene-well.clickable:hover,
+.farm-scene-svg .scene-pond.clickable:hover,
+.farm-scene-svg .scene-event-bubble:hover,
+.farm-scene-svg .scene-decor-item.editable:hover,
+.farm-scene-svg .decor-spot-marker:hover {
+  filter: brightness(1.12);
+}
+
+.farm-tool-dock {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  background: var(--bg-card);
+  border-top: 1px solid var(--border);
+}
+
+.tool-dock-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.tool-pill {
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tool-pill:hover {
+  border-color: var(--sage);
+  color: var(--text);
+}
+
+.tool-pill.active {
+  background: var(--sage);
+  border-color: var(--sage);
+  color: #fff;
+}
+
+.plot-inspector {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.plot-insp-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.plot-insp-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+.plot-insp-crop {
+  font-size: 12px;
+  color: var(--sage);
+  font-weight: 600;
+}
+
+.plot-insp-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.plot-insp-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+/* Dual-Track Courtyard Decorate Workshop */
+.decor-workshop {
+  background: var(--bg-card);
+  border: 1.5px solid rgba(188, 130, 20, 0.45);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.decor-ws-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.decor-ws-tabs,
+.skin-slot-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.decor-ws-hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  line-height: 1.5;
+}
+
+.decor-prop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 8px;
+}
+
+.decor-prop-card {
+  background: var(--bg-soft);
+  border: 1.5px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+}
+
+.decor-prop-card.owned {
+  background: var(--bg-card);
+}
+
+.decor-prop-card.selected {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px var(--gold-soft);
+}
+
+.decor-prop-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.decor-prop-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.decor-prop-name {
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.decor-prop-desc {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.decor-prop-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.decor-status-tag {
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.decor-status-tag.placed {
+  background: var(--sage-soft);
+  border-color: rgba(56, 124, 84, 0.4);
+  color: var(--sage);
+}
