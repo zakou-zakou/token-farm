@@ -9,6 +9,7 @@ import {
   buildViewSnapshot,
   createInitialState,
   ensureDefenseState,
+  ensureFarmDecorState,
   performAction,
   syncAndTick,
 } from '../src/core/engine.mjs';
@@ -370,4 +371,110 @@ test('M2: Codex 专用解析器跟踪 turn_context.model，并防旧格式心跳
     { inTok: rDual.records[0].inTok, outTok: rDual.records[0].outTok, cacheTok: rDual.records[0].cacheTok },
     { inTok: 800, outTok: 300, cacheTok: 1200 }
   );
+});
+
+test('2.5D 农场双轨装扮：兼容旧存档自动摆景，支持买摆件、自由移动互换、收纳与场景换装', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-decor-25d-'));
+  try {
+    const now = 1_700_000_000_000;
+    const state = createInitialState(now);
+    // Simulate legacy pre-2.5D save with owned decorations but no farmStyle
+    delete state.farmStyle;
+    state.decorations = ['scarecrow', 'bridge'];
+    state.resources.coins = 800;
+
+    const migrated = ensureFarmDecorState(state);
+    assert.equal(migrated.equipped.house, 'cottage');
+    assert.equal(migrated.equipped.fence, 'wood');
+    assert.equal(migrated.equipped.backdrop, 'meadow');
+    assert.equal(migrated.equipped.well, 'wooden');
+    assert.equal(migrated.placedDecors.field_left, 'scarecrow');
+    assert.equal(migrated.placedDecors.pond_bridge, 'bridge');
+
+    // Buy a new courtyard prop -> auto-placed into its default spot
+    const buyDog = performAction(state, 'buy_decor', { decorId: 'doghouse' }, now + 1000, tmpDir);
+    assert.equal(buyDog.ok, true);
+    assert.equal(state.farmStyle.placedDecors.yard_mid_l, 'doghouse');
+    assert.equal(state.resources.coins, 800 - 155);
+
+    // Move doghouse to field_left -> swaps cleanly with scarecrow
+    const swapRes = performAction(
+      state,
+      'place_decor',
+      { decorId: 'doghouse', spotId: 'field_left' },
+      now + 2000,
+      tmpDir
+    );
+    assert.equal(swapRes.ok, true);
+    assert.equal(state.farmStyle.placedDecors.field_left, 'doghouse');
+    assert.equal(state.farmStyle.placedDecors.yard_mid_l, 'scarecrow');
+
+    // Zone guard: yard prop cannot go onto pond_bridge, and bridge cannot move onto yard spot
+    const badYardOnPond = performAction(
+      state,
+      'place_decor',
+      { decorId: 'doghouse', spotId: 'pond_bridge' },
+      now + 2500,
+      tmpDir
+    );
+    assert.equal(badYardOnPond.ok, false);
+    const badBridgeOnYard = performAction(
+      state,
+      'place_decor',
+      { decorId: 'bridge', spotId: 'gate_left' },
+      now + 2600,
+      tmpDir
+    );
+    assert.equal(badBridgeOnYard.ok, false);
+
+    // Stow scarecrow back into inventory, then auto-arrange restores all owned props
+    const stowRes = performAction(state, 'remove_decor', { decorId: 'scarecrow' }, now + 3000, tmpDir);
+    assert.equal(stowRes.ok, true);
+    assert.equal(state.farmStyle.placedDecors.yard_mid_l, undefined);
+
+    const arrangeRes = performAction(state, 'auto_arrange_decors', {}, now + 3500, tmpDir);
+    assert.equal(arrangeRes.ok, true);
+    const placedIds = new Set(Object.values(state.farmStyle.placedDecors));
+    assert.deepEqual(placedIds, new Set(['scarecrow', 'bridge', 'doghouse']));
+
+    // Track 1: Whole-scene skins purchase & equip
+    const equipUnowned = performAction(
+      state,
+      'equip_skin',
+      { slot: 'house', skinId: 'redbrick' },
+      now + 4000,
+      tmpDir
+    );
+    assert.equal(equipUnowned.ok, false);
+
+    const buyHouse = performAction(
+      state,
+      'buy_skin',
+      { slot: 'house', skinId: 'redbrick' },
+      now + 4500,
+      tmpDir
+    );
+    assert.equal(buyHouse.ok, true);
+    assert.equal(state.farmStyle.equipped.house, 'redbrick');
+    assert.equal(state.resources.coins, 800 - 155 - 150);
+
+    const switchBack = performAction(
+      state,
+      'equip_skin',
+      { slot: 'house', skinId: 'cottage' },
+      now + 5000,
+      tmpDir
+    );
+    assert.equal(switchBack.ok, true);
+    assert.equal(state.farmStyle.equipped.house, 'cottage');
+
+    const snap = buildViewSnapshot(state, now + 5500);
+    assert.equal(snap.decorations.length, 12);
+    assert.equal(snap.farmStyle.slots.length, 4);
+    assert.equal(snap.farmStyle.spots.length, 15);
+    assert.equal(snap.farmStyle.equipped.house, 'cottage');
+    assert.equal(snap.decorations.find((d) => d.id === 'doghouse')?.placedSpot, 'yard_mid_l');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

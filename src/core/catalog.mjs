@@ -342,13 +342,95 @@ export const WEATHERS = {
 export const WEATHER_IDS = Object.keys(WEATHERS);
 
 export const DECORATIONS = [
-  { id: 'scarecrow', name: '草帽稻草人', costCoins: 65, desc: '立在田埂边替你看麦浪' },
-  { id: 'windchime', name: '青竹风铃', costCoins: 95, desc: '微风吹过叮咚作响' },
-  { id: 'lantern', name: '苔藓石灯笼', costCoins: 130, desc: '傍晚照亮鱼塘边的石阶' },
-  { id: 'bridge', name: '荷塘小木桥', costCoins: 175, desc: '架在鱼塘上的迷你曲桥' },
-  { id: 'koinobori', name: '迷你鲤鱼旗', costCoins: 220, desc: '随天气微风轻轻飘动' },
-  { id: 'pavilion', name: '摸鱼小茶亭', costCoins: 290, desc: '泡一壶碧螺茶，听雨看鱼' },
+  { id: 'scarecrow', name: '草帽稻草人', costCoins: 65, zone: 'yard', defaultSpot: 'field_left', desc: '立在田埂边替你看守麦浪，微风轻晃' },
+  { id: 'windchime', name: '青竹风铃架', costCoins: 95, zone: 'yard', defaultSpot: 'house_front', desc: '竹架风铃随微风轻摆，清脆悦耳' },
+  { id: 'lantern', name: '苔藓石灯笼', costCoins: 130, zone: 'any', defaultSpot: 'pond_shore_l', desc: '夜间点亮暖黄灯光，映照鱼塘石阶' },
+  { id: 'bridge', name: '荷塘小木桥', costCoins: 175, zone: 'pond', defaultSpot: 'pond_bridge', desc: '架在院中鱼塘上的迷你木拱桥' },
+  { id: 'koinobori', name: '迷你鲤鱼旗', costCoins: 220, zone: 'any', defaultSpot: 'hill_right', desc: '双色鲤鱼旗随天气微风高高飘扬' },
+  { id: 'pavilion', name: '摸鱼小茶亭', costCoins: 290, zone: 'yard', defaultSpot: 'garden_top', desc: '泡一壶碧螺茶，听雨赏鱼好去处' },
+  { id: 'mailbox', name: '田园红信箱', costCoins: 55, zone: 'yard', defaultSpot: 'gate_left', desc: '立在院门边的复古铁皮信箱，随时收信' },
+  { id: 'flowerbed', name: '绣球花坛', costCoins: 85, zone: 'yard', defaultSpot: 'house_side', desc: '石砌圆花坛里簇拥着盛开的绣球花' },
+  { id: 'haystack', name: '金穗草垛', costCoins: 110, zone: 'yard', defaultSpot: 'field_bottom_l', desc: '晒得松软的丰收草垛，插着一把木叉' },
+  { id: 'doghouse', name: '守园柴犬窝', costCoins: 155, zone: 'yard', defaultSpot: 'yard_mid_l', desc: '经典农庄小木窝，呆萌柴犬探头摇尾' },
+  { id: 'swing', name: '树荫木秋千', costCoins: 195, zone: 'yard', defaultSpot: 'front_right', desc: '午休摸鱼时荡一荡的原木小秋千' },
+  { id: 'windmill', name: '荷兰小风车', costCoins: 260, zone: 'yard', defaultSpot: 'hill_left', desc: '风车叶片随风转动，AI 思考时转得更欢' },
 ];
+
+export const FARM_SKIN_SLOTS = ['house', 'fence', 'backdrop', 'well'];
+
+export const FARM_SKIN_SLOT_LABELS = {
+  house: '农舍主屋',
+  fence: '庭院围栏',
+  backdrop: '远景草地',
+  well: '水井风貌',
+};
+
+export const FARM_SKINS = {
+  house: [
+    { id: 'cottage', name: '原木茅舍', costCoins: 0, desc: '质朴温馨的农庄初始木屋' },
+    { id: 'redbrick', name: '红瓦农庄', costCoins: 150, desc: '经典红瓦坡顶与暖木门廊的田园农舍' },
+    { id: 'courtyard', name: '青瓦竹院', costCoins: 210, desc: '白墙黛瓦马头墙，自带江南庭院雅韵' },
+    { id: 'greenhouse', name: '玻璃阳光花房', costCoins: 280, desc: '通透拱形玻璃花房，绿意与暖灯交织' },
+  ],
+  fence: [
+    { id: 'wood', name: '原木篱笆', costCoins: 0, desc: '朴素耐看的田园木栅栏' },
+    { id: 'white', name: '白漆田园栏', costCoins: 110, desc: '清新洁白的经典尖顶农场围栏' },
+    { id: 'bamboo', name: '翠竹矮篱', costCoins: 160, desc: '麻绳扎结的青翠竹篱，清风雅致' },
+    { id: 'wrought', name: '雕花庄园栏', costCoins: 230, desc: '炭黑锻铁配金顶柱头的精致矮栏' },
+  ],
+  backdrop: [
+    { id: 'meadow', name: '晨曦田园', costCoins: 0, desc: '明朗翠绿的丘陵草坡与晴空远山' },
+    { id: 'sakura', name: '樱花山谷', costCoins: 140, desc: '粉霞山坡与春日落樱微风' },
+    { id: 'jiangnan', name: '烟雨江南', costCoins: 180, desc: '水墨青黛远山与朦胧水乡白墙' },
+    { id: 'autumn', name: '金秋枫林', costCoins: 220, desc: '层林尽染的琥珀色丰收牧场' },
+  ],
+  well: [
+    { id: 'wooden', name: '木架压水井', costCoins: 0, desc: '经典手摇压井配原木水桶' },
+    { id: 'stone', name: '青石古井', costCoins: 120, desc: '苔痕斑驳的青石井栏与瓦顶井亭' },
+    { id: 'waterwheel', name: '竹筒引泉轮', costCoins: 185, desc: '缓缓转动的引泉水车与石水槽' },
+    { id: 'fountain', name: '白玉灵泉池', costCoins: 250, desc: '三层雕石涌泉，水花清冽飞溅' },
+  ],
+};
+
+export const DEFAULT_FARM_EQUIPPED = {
+  house: 'cottage',
+  fence: 'wood',
+  backdrop: 'meadow',
+  well: 'wooden',
+};
+
+export const DEFAULT_OWNED_SKINS = [
+  'house:cottage',
+  'fence:wood',
+  'backdrop:meadow',
+  'well:wooden',
+];
+
+// Curated 2.5D isometric placement spots on the 960x468 courtyard scene (zero overlap with plots/house/well)
+export const FARM_DECOR_SPOTS = [
+  { id: 'hill_left', label: '农舍左丘', x: 76, y: 192, zone: 'yard', scale: 0.9, layer: 'back' },
+  { id: 'house_side', label: '屋侧花畦', x: 306, y: 178, zone: 'yard', scale: 0.9, layer: 'back' },
+  { id: 'garden_top', label: '北坡观景台', x: 484, y: 154, zone: 'yard', scale: 0.92, layer: 'back' },
+  { id: 'pond_shore_l', label: '池畔左岸', x: 628, y: 192, zone: 'any', scale: 0.92, layer: 'back' },
+  { id: 'pond_bridge', label: '荷塘水心', x: 798, y: 210, zone: 'pond', scale: 1.02, layer: 'pond' },
+  { id: 'hill_right', label: '东岸高坡', x: 898, y: 170, zone: 'any', scale: 0.92, layer: 'back' },
+  { id: 'house_front', label: '屋前庭院', x: 204, y: 232, zone: 'yard', scale: 0.9, layer: 'back' },
+  { id: 'yard_mid_l', label: '左院草坪', x: 134, y: 344, zone: 'yard', scale: 0.96, layer: 'front' },
+  { id: 'field_left', label: '田埂西侧', x: 226, y: 366, zone: 'yard', scale: 0.96, layer: 'front' },
+  { id: 'pond_shore_b', label: '池塘南岸', x: 748, y: 332, zone: 'any', scale: 0.96, layer: 'front' },
+  { id: 'pond_shore_r', label: '东畔石阶', x: 892, y: 320, zone: 'any', scale: 0.96, layer: 'front' },
+  { id: 'gate_left', label: '院门左侧', x: 88, y: 424, zone: 'yard', scale: 0.98, layer: 'front' },
+  { id: 'field_bottom_l', label: '南田草坪', x: 296, y: 430, zone: 'yard', scale: 0.98, layer: 'front' },
+  { id: 'front_right', label: '右前树荫', x: 658, y: 418, zone: 'yard', scale: 1.0, layer: 'front' },
+  { id: 'corner_br', label: '东南花园', x: 826, y: 408, zone: 'yard', scale: 1.0, layer: 'front' },
+];
+
+export function isDecorCompatibleWithSpot(decor, spot) {
+  if (!decor || !spot) return false;
+  if (decor.zone === 'pond') return spot.zone === 'pond';
+  if (spot.zone === 'pond') return false;
+  return true;
+}
 
 export const WILD_CATCHES = [
   { id: 'drift_note', name: '职场漂流瓶', coins: 8, xpBonus: 6, flavor: '里面写着：带薪喝水，益寿延年。' },

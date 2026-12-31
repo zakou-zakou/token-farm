@@ -24,6 +24,13 @@ import {
   WEATHERS,
   WEATHER_IDS,
   DECORATIONS,
+  FARM_SKIN_SLOTS,
+  FARM_SKIN_SLOT_LABELS,
+  FARM_SKINS,
+  DEFAULT_FARM_EQUIPPED,
+  DEFAULT_OWNED_SKINS,
+  FARM_DECOR_SPOTS,
+  isDecorCompatibleWithSpot,
   WILD_CATCHES,
   SLACK_QUOTES,
   DEFENSE_PLANTS,
@@ -166,6 +173,12 @@ export function createInitialState(now = Date.now()) {
     },
     orders: [],
     decorations: [],
+    farmStyle: {
+      ownedSkins: [...DEFAULT_OWNED_SKINS],
+      equipped: { ...DEFAULT_FARM_EQUIPPED },
+      placedDecors: {},
+      migratedV34: true,
+    },
     well: {
       lastPumpAt: 0,
     },
@@ -212,6 +225,92 @@ function pushLog(state, tag, text, now = Date.now()) {
   if (!Array.isArray(state.log)) state.log = [];
   state.log.unshift({ at: now, tag, text });
   if (state.log.length > 24) state.log.length = 24;
+}
+
+export function ensureFarmDecorState(state) {
+  if (!Array.isArray(state.decorations)) state.decorations = [];
+  const validDecorIds = new Set(DECORATIONS.map((d) => d.id));
+  state.decorations = [...new Set(state.decorations.filter((id) => validDecorIds.has(id)))];
+
+  const isFirstMigration = !state.farmStyle || typeof state.farmStyle !== 'object';
+  if (isFirstMigration) {
+    state.farmStyle = {
+      ownedSkins: [...DEFAULT_OWNED_SKINS],
+      equipped: { ...DEFAULT_FARM_EQUIPPED },
+      placedDecors: {},
+      migratedV34: false,
+    };
+  }
+  const fsState = state.farmStyle;
+  if (!Array.isArray(fsState.ownedSkins)) fsState.ownedSkins = [...DEFAULT_OWNED_SKINS];
+  const ownedSet = new Set(fsState.ownedSkins);
+  for (const defKey of DEFAULT_OWNED_SKINS) ownedSet.add(defKey);
+  fsState.ownedSkins = [...ownedSet];
+
+  if (!fsState.equipped || typeof fsState.equipped !== 'object') {
+    fsState.equipped = { ...DEFAULT_FARM_EQUIPPED };
+  }
+  for (const slot of FARM_SKIN_SLOTS) {
+    const cur = fsState.equipped[slot];
+    const valid = (FARM_SKINS[slot] || []).some((s) => s.id === cur);
+    if (!valid || !ownedSet.has(`${slot}:${cur}`)) {
+      fsState.equipped[slot] = DEFAULT_FARM_EQUIPPED[slot];
+    }
+  }
+
+  if (!fsState.placedDecors || typeof fsState.placedDecors !== 'object') {
+    fsState.placedDecors = {};
+  }
+
+  // Clean invalid or duplicate placements
+  const spotMap = new Map(FARM_DECOR_SPOTS.map((s) => [s.id, s]));
+  const decorMap = new Map(DECORATIONS.map((d) => [d.id, d]));
+  const seenDecors = new Set();
+  for (const [spotId, decorId] of Object.entries(fsState.placedDecors)) {
+    const spot = spotMap.get(spotId);
+    const decor = decorMap.get(decorId);
+    if (
+      !spot ||
+      !decor ||
+      !state.decorations.includes(decorId) ||
+      !isDecorCompatibleWithSpot(decor, spot) ||
+      seenDecors.has(decorId)
+    ) {
+      delete fsState.placedDecors[spotId];
+    } else {
+      seenDecors.add(decorId);
+    }
+  }
+
+  // Seamless one-time migration: place already-owned legacy decorations into scenic spots
+  if (!fsState.migratedV34) {
+    for (const decorId of state.decorations) {
+      if (seenDecors.has(decorId)) continue;
+      const decor = decorMap.get(decorId);
+      if (!decor) continue;
+      const targetSpot = findAvailableSpotForDecor(fsState.placedDecors, decor);
+      if (targetSpot) {
+        fsState.placedDecors[targetSpot.id] = decorId;
+        seenDecors.add(decorId);
+      }
+    }
+    fsState.migratedV34 = true;
+  }
+
+  return fsState;
+}
+
+function findAvailableSpotForDecor(placedDecors, decor) {
+  if (!decor) return null;
+  if (decor.defaultSpot) {
+    const preferred = FARM_DECOR_SPOTS.find((s) => s.id === decor.defaultSpot);
+    if (preferred && !placedDecors[preferred.id] && isDecorCompatibleWithSpot(decor, preferred)) {
+      return preferred;
+    }
+  }
+  return FARM_DECOR_SPOTS.find(
+    (s) => !placedDecors[s.id] && isDecorCompatibleWithSpot(decor, s)
+  ) || null;
 }
 
 export function ensureDefenseState(state) {
@@ -1255,14 +1354,150 @@ export function performAction(state, action, payload = {}, now = Date.now(), dat
     }
 
     case 'buy_decor': {
+      const fsState = ensureFarmDecorState(state);
       const dec = DECORATIONS.find((d) => d.id === payload.decorId);
       if (!dec) return fail('装饰不存在');
-      if (state.decorations.includes(dec.id)) return fail('已摆放在农庄内');
+      if (state.decorations.includes(dec.id)) return fail('已拥有这件风物摆件');
       if (state.resources.coins < dec.costCoins) return fail(`需要 ${dec.costCoins} 币`);
       state.resources.coins -= dec.costCoins;
       state.decorations.push(dec.id);
-      pushLog(state, 'decor', `布置了新风物「${dec.name}」`, now);
-      return ok(`已摆上「${dec.name}」`);
+
+      let placedSpot = null;
+      const requestedSpot = payload.spotId
+        ? FARM_DECOR_SPOTS.find((s) => s.id === payload.spotId)
+        : null;
+      if (
+        requestedSpot &&
+        !fsState.placedDecors[requestedSpot.id] &&
+        isDecorCompatibleWithSpot(dec, requestedSpot)
+      ) {
+        placedSpot = requestedSpot;
+      } else {
+        placedSpot = findAvailableSpotForDecor(fsState.placedDecors, dec);
+      }
+
+      if (placedSpot) {
+        fsState.placedDecors[placedSpot.id] = dec.id;
+        pushLog(state, 'decor', `购置并将「${dec.name}」摆放在${placedSpot.label}`, now);
+        return ok(`已购置并摆放在「${placedSpot.label}」，可在装修模式自由移动位置`);
+      }
+      pushLog(state, 'decor', `购置风物「${dec.name}」并收入装修背包`, now);
+      return ok(`已购置「${dec.name}」放入装修背包（庭院点位已满，可在装修模式替换）`);
+    }
+
+    case 'place_decor': {
+      const fsState = ensureFarmDecorState(state);
+      const dec = DECORATIONS.find((d) => d.id === payload.decorId);
+      const targetSpot = FARM_DECOR_SPOTS.find((s) => s.id === payload.spotId);
+      if (!dec) return fail('摆件不存在');
+      if (!state.decorations.includes(dec.id)) return fail(`尚未购置「${dec.name}」`);
+      if (!targetSpot) return fail('无效的庭院点位');
+      if (!isDecorCompatibleWithSpot(dec, targetSpot)) {
+        return fail(
+          dec.zone === 'pond'
+            ? `「${dec.name}」仅可摆放在荷塘水心点位`
+            : `荷塘水心点位专供水上景观（如荷塘小木桥），请选择草地或池畔点位`
+        );
+      }
+
+      const prevSpotId = Object.keys(fsState.placedDecors).find(
+        (sid) => fsState.placedDecors[sid] === dec.id
+      );
+      if (prevSpotId === targetSpot.id) {
+        return ok(`「${dec.name}」已在${targetSpot.label}`);
+      }
+
+      const occupantId = fsState.placedDecors[targetSpot.id] || null;
+      if (prevSpotId) delete fsState.placedDecors[prevSpotId];
+      fsState.placedDecors[targetSpot.id] = dec.id;
+
+      let note = '';
+      if (occupantId && occupantId !== dec.id) {
+        const occDec = DECORATIONS.find((d) => d.id === occupantId);
+        const prevSpot = prevSpotId ? FARM_DECOR_SPOTS.find((s) => s.id === prevSpotId) : null;
+        if (prevSpot && occDec && isDecorCompatibleWithSpot(occDec, prevSpot)) {
+          fsState.placedDecors[prevSpot.id] = occupantId;
+          note = `（并与「${occDec.name}」互换位置）`;
+        } else if (occDec) {
+          note = `（原「${occDec.name}」已收入背包）`;
+        }
+      }
+      return ok(`已将「${dec.name}」摆放在${targetSpot.label}${note}`);
+    }
+
+    case 'remove_decor': {
+      const fsState = ensureFarmDecorState(state);
+      let spotId = payload.spotId ? String(payload.spotId) : '';
+      if (!spotId && payload.decorId) {
+        spotId = Object.keys(fsState.placedDecors).find(
+          (sid) => fsState.placedDecors[sid] === payload.decorId
+        ) || '';
+      }
+      if (!spotId || !fsState.placedDecors[spotId]) {
+        return fail('该位置当前没有摆放装饰');
+      }
+      const removedId = fsState.placedDecors[spotId];
+      delete fsState.placedDecors[spotId];
+      const dec = DECORATIONS.find((d) => d.id === removedId);
+      return ok(`已将「${dec ? dec.name : removedId}」收回装修背包`);
+    }
+
+    case 'auto_arrange_decors': {
+      const fsState = ensureFarmDecorState(state);
+      if (state.decorations.length === 0) {
+        return fail('还没有购置任何摆件，先去添置几件庭院风物吧');
+      }
+      const nextPlaced = {};
+      const decorMap = new Map(DECORATIONS.map((d) => [d.id, d]));
+      let count = 0;
+      for (const decorId of state.decorations) {
+        const dec = decorMap.get(decorId);
+        if (!dec) continue;
+        const spot = findAvailableSpotForDecor(nextPlaced, dec);
+        if (spot) {
+          nextPlaced[spot.id] = decorId;
+          count += 1;
+        }
+      }
+      fsState.placedDecors = nextPlaced;
+      return ok(`已自动将 ${count} 件庭院摆件按景观层次摆入农场`);
+    }
+
+    case 'buy_skin': {
+      const fsState = ensureFarmDecorState(state);
+      const slot = String(payload.slot || '');
+      const skinId = String(payload.skinId || '');
+      if (!FARM_SKIN_SLOTS.includes(slot)) return fail('未知的装扮部位');
+      const skin = (FARM_SKINS[slot] || []).find((s) => s.id === skinId);
+      if (!skin) return fail('未知的场景装扮');
+      const key = `${slot}:${skinId}`;
+      if (fsState.ownedSkins.includes(key)) {
+        fsState.equipped[slot] = skinId;
+        return ok(`已换上${FARM_SKIN_SLOT_LABELS[slot]}「${skin.name}」`);
+      }
+      if (state.resources.coins < skin.costCoins) {
+        return fail(`农庄币不足（需要 ${skin.costCoins} 币）`);
+      }
+      state.resources.coins -= skin.costCoins;
+      fsState.ownedSkins.push(key);
+      fsState.equipped[slot] = skinId;
+      pushLog(state, 'decor', `购置并换装${FARM_SKIN_SLOT_LABELS[slot]}「${skin.name}」`, now);
+      return ok(`已购置并立即换上「${skin.name}」`);
+    }
+
+    case 'equip_skin': {
+      const fsState = ensureFarmDecorState(state);
+      const slot = String(payload.slot || '');
+      const skinId = String(payload.skinId || '');
+      if (!FARM_SKIN_SLOTS.includes(slot)) return fail('未知的装扮部位');
+      const skin = (FARM_SKINS[slot] || []).find((s) => s.id === skinId);
+      if (!skin) return fail('未知的场景装扮');
+      const key = `${slot}:${skinId}`;
+      if (!fsState.ownedSkins.includes(key)) {
+        return fail(`尚未解锁「${skin.name}」，请先购置`);
+      }
+      fsState.equipped[slot] = skinId;
+      return ok(`已切换${FARM_SKIN_SLOT_LABELS[slot]}为「${skin.name}」`);
     }
 
     case 'defense_plant': {
@@ -1534,6 +1769,7 @@ function harvestSingleFish(state, slot, harmony, now) {
 export function buildViewSnapshot(state, now = Date.now(), lastToast = null) {
   const tk = ensureTokenState(state);
   const def = ensureDefenseState(state);
+  const fsState = ensureFarmDecorState(state);
   const harmony = computeHarmony(state);
   const tankCap = getTankCap(state);
   const nextPlot = state.plots.find((p) => !p.unlocked);
@@ -1677,10 +1913,34 @@ export function buildViewSnapshot(state, now = Date.now(), lastToast = null) {
     orders: state.orders,
     waterPacks: WATER_PACKS,
     coinWaterPack: COIN_WATER_PACK,
-    decorations: DECORATIONS.map((d) => ({
-      ...d,
-      owned: state.decorations.includes(d.id),
-    })),
+    decorations: DECORATIONS.map((d) => {
+      const placedSpot = Object.keys(fsState.placedDecors).find(
+        (sid) => fsState.placedDecors[sid] === d.id
+      ) || null;
+      return {
+        ...d,
+        owned: state.decorations.includes(d.id),
+        placedSpot,
+      };
+    }),
+    farmStyle: {
+      equipped: { ...fsState.equipped },
+      placedDecors: { ...fsState.placedDecors },
+      spots: FARM_DECOR_SPOTS.map((s) => ({
+        ...s,
+        decorId: fsState.placedDecors[s.id] || null,
+      })),
+      slots: FARM_SKIN_SLOTS.map((slot) => ({
+        slot,
+        label: FARM_SKIN_SLOT_LABELS[slot],
+        equippedId: fsState.equipped[slot],
+        skins: (FARM_SKINS[slot] || []).map((sk) => ({
+          ...sk,
+          owned: fsState.ownedSkins.includes(`${slot}:${sk.id}`),
+          equipped: fsState.equipped[slot] === sk.id,
+        })),
+      })),
+    },
     wildCatchesCatalog: WILD_CATCHES.map((w) => ({
       ...w,
       count: state.inventory.wildCollection[w.id] || 0,
